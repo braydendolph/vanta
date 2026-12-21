@@ -100,7 +100,7 @@ if ($wantDesktop) { New-Shortcut $DesktopLnk $exe; Say '  Desktop shortcut added
 $version = (Get-Item $exe).VersionInfo.ProductVersion
 if ($version) { $version = ($version -split '\+')[0] }
 $sizeKB = [int]((Get-ChildItem $Dest -Recurse -File | Measure-Object Length -Sum).Sum / 1KB)
-$uninstall = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Dest\install.ps1`" -Uninstall"
+$uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Dest\install.ps1`" -Uninstall"
 New-Item $UninstKey -Force | Out-Null
 $props = @{
     DisplayName          = $AppName
@@ -108,8 +108,8 @@ $props = @{
     Publisher            = 'Brayden Dolph'
     DisplayIcon          = "$exe,0"
     InstallLocation      = $Dest
-    UninstallString      = $uninstall
-    QuietUninstallString = "$uninstall -Quiet"
+    UninstallString      = $uninstallCmd
+    QuietUninstallString = "$uninstallCmd -Quiet"
     URLInfoAbout         = 'https://github.com/braydendolph/vanta'
     HelpLink             = 'https://github.com/braydendolph/vanta/issues'
 }
