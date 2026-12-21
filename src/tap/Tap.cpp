@@ -669,7 +669,7 @@ namespace
         memcpy(buffer.data(), bgra.data(), bgra.size());
         buffer.Length(static_cast<uint32_t>(bgra.size()));
         bmp.Invalidate();
-        g_iconCache[key] = bmp;
+        g_iconCache.insert_or_assign(key, bmp);
         g_iconPending.erase(key);
         static int logged = 0;
         if (logged++ < 6) TapLog(L"dock: hi-res icon %dx%d for \"%s\"", w, h, appId.c_str());
