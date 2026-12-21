@@ -60,6 +60,12 @@ public sealed class VantaConfig
     // [Launcher]
     public bool LauncherShortcut { get; set; } = true;
 
+    // [Effects] - each on by default; all follow Windows' "Animation effects". Keep in step with engine Config.h.
+    public bool TaskbarSlide { get; set; } = true;
+    /// <summary>Slide-up duration in ms (80..600).</summary>
+    public int TaskbarSlideMs { get; set; } = 150;
+    public bool PeekCascade { get; set; } = true;
+
     // ---- writing off the UI thread ------------------------------------------------
     // Saves hand the finished file contents to a background writer, so clicking a switch never waits on
     // the disk or the engine. Until it's written, reads see that pending copy, so quick changes never undo each other.
@@ -155,6 +161,10 @@ public sealed class VantaConfig
         c.FolderGlass = glass.Equals("light", StringComparison.OrdinalIgnoreCase) ? FolderGlass.Light : FolderGlass.Dark;
 
         c.LauncherShortcut = Bool(ini, "Launcher", "StartMenuShortcut", c.LauncherShortcut);
+
+        c.TaskbarSlide = Bool(ini, "Effects", "TaskbarSlide", c.TaskbarSlide);
+        c.TaskbarSlideMs = Math.Clamp(Int(ini, "Effects", "TaskbarSlideMs", c.TaskbarSlideMs), 80, 600);
+        c.PeekCascade = Bool(ini, "Effects", "PeekCascade", c.PeekCascade);
         return c;
     }
 
@@ -187,6 +197,10 @@ public sealed class VantaConfig
         foreach (var old in new[] { "Columns", "MaxRows", "IconSize", "Blur", "Tint" }) ini.Remove("Folders", old);
 
         ini.Set("Launcher", "StartMenuShortcut", B(LauncherShortcut));
+
+        ini.Set("Effects", "TaskbarSlide", B(TaskbarSlide));
+        ini.Set("Effects", "TaskbarSlideMs", Math.Clamp(TaskbarSlideMs, 80, 600).ToString(CultureInfo.InvariantCulture));
+        ini.Set("Effects", "PeekCascade", B(PeekCascade));
 
         WriteIni(ini);
     }

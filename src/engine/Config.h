@@ -40,7 +40,12 @@ namespace vanta
         UINT peekKey = 'Z';
         bool peekDoubleClick = true;
         int peekSeconds = 10;          // 0 = stay shown until the next double-click / hotkey
-        bool folderGrids = false;      // double-click a desktop folder opens Vanta's folder popup
+        bool folderGrids = false;
+
+        // [Effects] (each can be turned off; all follow Windows' "Animation effects")
+        bool taskbarSlide = true;      // auto-hide taskbar slides up when it appears
+        int taskbarSlideMs = 150;      // 80..600
+        bool peekCascade = true;       // Peek: icons appear / leave one after another      // double-click a desktop folder opens Vanta's folder popup
 
         static std::wstring Dir();
         static std::wstring Path();

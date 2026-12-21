@@ -44,6 +44,8 @@
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
+#include <winrt/Windows.UI.Composition.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1263,6 +1265,129 @@ namespace
         else gone->dq.TryEnqueue([gone] { try { UnhookButton(*gone); } catch (...) {} });
     }
 
+    // ---------------------------------------------------------------- auto-hide slide-up
+    //
+    // With auto-hide, Explorer moves the taskbar window up in one jump when the pointer reaches
+    // the screen edge. We watch that move (a WinEvent for Explorer's own windows, delivered on
+    // this UI thread - no polling) and play a short composition animation on the taskbar's XAML
+    // content: it starts pushed down by the distance the window jumped and eases to 0. The end
+    // value is always 0, so nothing can stay offset; the window itself is never moved by us.
+    // Skipped when Windows' animation effects are off, or when Windows already moved the window
+    // in small steps (then it is animated already).
+
+    std::atomic<int> g_slideMs{ 0 };
+    HWINEVENTHOOK g_moveHook = nullptr;          // UI thread only
+    std::unordered_map<HWND, RECT> g_barRects;   // UI thread only
+
+    bool IsTaskbarWindow(HWND hwnd)
+    {
+        wchar_t cls[40]{};
+        GetClassNameW(hwnd, cls, 40);
+        return wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0;
+    }
+
+    void SlideFrames(const RECT& window, LONG jumpPx, int ms)
+    {
+        std::vector<Fill> fills;
+        {
+            std::lock_guard lock(g_lock);
+            fills = g_fills;
+        }
+        int started = 0;
+        for (auto& f : fills)
+        {
+            auto frame = f.frame.get();
+            if (!frame) continue;
+            try
+            {
+                // Only the frame on the taskbar that moved (match on its horizontal centre).
+                if (auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(frame))
+                {
+                    auto r = peer.GetBoundingRectangle();
+                    const LONG fx = static_cast<LONG>(r.X + r.Width / 2);
+                    if (fx < window.left || fx >= window.right) continue;
+                }
+                else if (fills.size() > 1) continue;
+                double scale = 1.0;
+                try { if (auto root = frame.XamlRoot()) scale = root.RasterizationScale(); } catch (...) {}
+                if (scale <= 0) scale = 1.0;
+                const float from = static_cast<float>(jumpPx / scale);
+
+                using namespace winrt::Windows::UI::Composition;
+                wux::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(frame, true);
+                auto visual = wux::Hosting::ElementCompositionPreview::GetElementVisual(frame);
+                auto comp = visual.Compositor();
+                auto anim = comp.CreateScalarKeyFrameAnimation();
+                // A quick ease-out (fast start, gentle landing).
+                auto ease = comp.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1.0f });
+                anim.InsertKeyFrame(0.0f, from);
+                anim.InsertKeyFrame(1.0f, 0.0f, ease);
+                anim.Duration(std::chrono::milliseconds(ms));
+                visual.StartAnimation(L"Translation.Y", anim);
+                ++started;
+            }
+            catch (...) {}
+        }
+        static int logged = 0;
+        if (logged < 20) { ++logged; TapLog(L"slide-up: taskbar jumped %ld px, animated %d frame(s) over %d ms", jumpPx, started, ms); }
+    }
+
+    void CALLBACK OnTaskbarMoved(HWINEVENTHOOK, DWORD, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD)
+    {
+        if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd || !IsTaskbarWindow(hwnd)) return;
+        RECT rc{};
+        if (!GetWindowRect(hwnd, &rc)) return;
+        auto it = g_barRects.find(hwnd);
+        const RECT old = it == g_barRects.end() ? rc : it->second;
+        g_barRects[hwnd] = rc;
+
+        const int ms = g_slideMs.load();
+        if (ms <= 0) return;
+        static int seen = 0;   // diagnostics: how Explorer moves the taskbar on this build
+        if (seen < 12 && old.top != rc.top) { ++seen; TapLog(L"slide-up: taskbar %p moved top %ld -> %ld", hwnd, old.top, rc.top); }
+        {
+            std::lock_guard lock(g_lock);
+            if (!g_active) return;
+        }
+        const LONG h = rc.bottom - rc.top;
+        const LONG jump = old.top - rc.top;   // > 0: moved up (a bottom taskbar appearing)
+        if (old.left != rc.left || old.right != rc.right || old.bottom - old.top != h || h <= 0) return;
+        if (jump < h * 6 / 10) return;        // not a reveal, or Windows animated it in steps itself
+        BOOL animations = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+        if (!animations) return;
+        SlideFrames(rc, (std::min)(jump, h), ms);
+    }
+
+    BOOL CALLBACK RememberBarRect(HWND hwnd, LPARAM)
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        RECT rc{};
+        if (pid == GetCurrentProcessId() && IsTaskbarWindow(hwnd) && GetWindowRect(hwnd, &rc)) g_barRects[hwnd] = rc;
+        return TRUE;
+    }
+
+    // UI thread: turn the slide-up watcher on or off.
+    void UpdateSlide(int ms)
+    {
+        g_slideMs.store(ms);
+        if (ms > 0 && !g_moveHook)
+        {
+            g_barRects.clear();
+            EnumWindows(RememberBarRect, 0);
+            g_moveHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+                                         OnTaskbarMoved, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+            TapLog(L"slide-up: %s (%d ms)", g_moveHook ? L"watching the taskbar" : L"could not watch the taskbar", ms);
+        }
+        else if (ms <= 0 && g_moveHook)
+        {
+            UnhookWinEvent(g_moveHook);
+            g_moveHook = nullptr;
+            TapLog(L"slide-up: off");
+        }
+    }
+
     // Runs on Explorer's UI thread.
     void ApplyAll()
     {
@@ -1285,12 +1410,14 @@ namespace
             EnumWindows(SetTaskbarBorder, 1);
             { BackdropArgs a{ nullptr, true }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
             ApplyDock(false, g_dockScale.load());
+            UpdateSlide(0);
             return;
         }
 
         const TapState state = ReadState();
         { BackdropArgs a{ &state, false }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
         ApplyDock(state.dock != 0, (std::clamp)(state.dockScale ? state.dockScale : 125, 110, 140));
+        UpdateSlide(state.slideMs > 0 ? (std::clamp)(state.slideMs, 80, 600) : 0);
         const bool border = state.border != 0;
         g_painting = true;
         for (auto& f : fills)

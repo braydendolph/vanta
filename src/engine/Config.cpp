@@ -128,6 +128,10 @@ namespace vanta
         WritePrivateProfileStringW(L"Desktop", L"PeekDoubleClick", b(peekDoubleClick), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"PeekSeconds", n(peekSeconds).c_str(), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"FolderGrids", b(folderGrids), file.c_str());
+
+        WritePrivateProfileStringW(L"Effects", L"TaskbarSlide", b(taskbarSlide), file.c_str());
+        WritePrivateProfileStringW(L"Effects", L"TaskbarSlideMs", n(taskbarSlideMs).c_str(), file.c_str());
+        WritePrivateProfileStringW(L"Effects", L"PeekCascade", b(peekCascade), file.c_str());
     }
 
     void Config::Load()
@@ -165,5 +169,11 @@ namespace vanta
         if (peekSeconds > 0 && peekSeconds < 2) peekSeconds = 2;
         if (peekSeconds > 600) peekSeconds = 600;
         folderGrids = ReadBool(file, L"Desktop", L"FolderGrids", def.folderGrids);
+
+        taskbarSlide = ReadBool(file, L"Effects", L"TaskbarSlide", def.taskbarSlide);
+        taskbarSlideMs = ReadInt(file, L"Effects", L"TaskbarSlideMs", def.taskbarSlideMs);
+        if (taskbarSlideMs < 80) taskbarSlideMs = 80;
+        if (taskbarSlideMs > 600) taskbarSlideMs = 600;
+        peekCascade = ReadBool(file, L"Effects", L"PeekCascade", def.peekCascade);
     }
 }
