@@ -9,11 +9,13 @@ public sealed partial class TaskbarPage : Page
 {
     private bool _loading = true; // until Load() has filled the controls
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly DispatcherTimer _dockTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
     public TaskbarPage()
     {
         InitializeComponent();
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveLooks(); };
+        _dockTimer.Tick += (_, _) => { _dockTimer.Stop(); SaveDock(); };
         DesktopLook.Changed += LookChanged;
         MaximizedLook.Changed += LookChanged;
         StartLook.Changed += LookChanged;
@@ -30,6 +32,8 @@ public sealed partial class TaskbarPage : Page
         StartLook.Value = cfg.Start;
         StartStateSwitch.IsOn = cfg.StartState;
         BorderSwitch.IsOn = cfg.Border;
+        DockSwitch.IsOn = cfg.DockHover;
+        DockSizeSlider.Value = Math.Clamp(cfg.DockScale, 110, 140);
 
         AutoHideSwitch.IsOn = Safe(() => WindowsTweaks.AutoHide);
         AlignBox.SelectedIndex = Math.Clamp(Safe(() => WindowsTweaks.Alignment), 0, 1);
@@ -47,6 +51,8 @@ public sealed partial class TaskbarPage : Page
         LooksPanel.Opacity = EnabledSwitch.IsOn ? 1 : 0.45;
         LooksPanel.IsHitTestVisible = EnabledSwitch.IsOn;
         StartLook.Visibility = StartStateSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        DockSizeCard.Visibility = DockSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        DockSizeText.Text = $"{DockSizeSlider.Value / 100.0:0.00}×";
     }
 
     private void LookChanged(object? sender, EventArgs e)
@@ -89,6 +95,29 @@ public sealed partial class TaskbarPage : Page
         if (_loading) return;
         var cfg = VantaConfig.Load();
         cfg.Border = BorderSwitch.IsOn;
+        cfg.Save();
+    }
+
+    private void DockSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        UpdateEnabled();
+        if (_loading) return;
+        SaveDock();
+    }
+
+    private void DockSizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (DockSizeText is not null) DockSizeText.Text = $"{DockSizeSlider.Value / 100.0:0.00}×";
+        if (_loading) return;
+        _dockTimer.Stop();
+        _dockTimer.Start();
+    }
+
+    private void SaveDock()
+    {
+        var cfg = VantaConfig.Load();
+        cfg.DockHover = DockSwitch.IsOn;
+        cfg.DockScale = (int)Math.Round(DockSizeSlider.Value);
         cfg.Save();
     }
 

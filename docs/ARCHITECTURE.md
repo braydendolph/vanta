@@ -77,6 +77,8 @@ MaximizedColor=#00000000
 StartState=1
 StartMode=blur
 StartColor=#33101418
+DockHover=0            ; app icons grow under the pointer (hook)
+DockScale=125          ; hovered icon size in percent, 110..140
 
 [Desktop]
 Icons=0                ; 0 show, 1 quick hide, 2 peek
