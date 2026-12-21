@@ -1,14 +1,19 @@
 // Vanta.Tap.dll - runs inside Explorer.
 //
-// On the Windows 11 XAML taskbar, Explorer draws its own background (two rectangles
-// named "BackgroundFill" and "BackgroundStroke" inside Taskbar.TaskbarBackground)
-// above the window. The engine loads this DLL through Windows' XAML diagnostics
-// interface (InitializeXamlDiagnosticsEx). We watch the taskbar's visual tree and set
-// those two rectangles' opacity to 0, so the engine's DWM effect (clear or blur) shows.
+// On the Windows 11 XAML taskbar, Explorer draws its own background (rectangles named
+// "BackgroundFill" and "BackgroundStroke" inside Taskbar.TaskbarBackground). The engine
+// loads this DLL through Windows' XAML diagnostics interface (InitializeXamlDiagnosticsEx).
+// We watch the taskbar's visual tree and repaint those rectangles ourselves:
+//   Clear  -> fully transparent
+//   Glass  -> acrylic with no tint: practically see-through, faint blur
+//   Blur   -> acrylic with the chosen tint
+//   Tint   -> plain colour
+// and show or hide the thin border line. Each taskbar gets the look the engine picked for
+// its monitor (shared memory "Vanta.Tap.State").
 //
-// While VantaEngine holds the "Vanta.Tap.Hold" mutex the background stays hidden.
-// The moment the engine pauses, quits or crashes, the mutex is released and we put the
-// background back, so the taskbar never gets stuck looking broken.
+// While VantaEngine holds the "Vanta.Tap.Hold" mutex we stay in charge. The moment the
+// engine pauses, quits or crashes we put Explorer's own brushes back, so the taskbar
+// never gets stuck looking broken.
 //
 // This is an independent implementation of the technique popularised by TranslucentTB.
 
@@ -16,33 +21,40 @@
 #include <windows.h>
 #include <ocidl.h>
 #include <xamlOM.h>
+#include <dwmapi.h>
+#include <shlobj.h>
 #undef GetCurrentTime  // clashes with C++/WinRT
 
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.UI.Xaml.Automation.Peers.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
 
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "TapShared.h"
-#include <cstdarg>
-#include <cstdio>
-#include <shlobj.h>
 
 #pragma comment(lib, "windowsapp")
+#pragma comment(lib, "dwmapi")
 
 namespace
 {
+    namespace wux = winrt::Windows::UI::Xaml;
     using winrt::Windows::UI::Xaml::UIElement;
+    using winrt::Windows::UI::Xaml::Shapes::Shape;
 
-    std::atomic<ULONG> g_objects{ 0 };
+    // ---------------------------------------------------------------- log
 
-    // Diagnostic log: %LOCALAPPDATA%\Vanta\tap.log (capped).
     void TapLog(const wchar_t* fmt, ...)
     {
         static std::atomic<int> lines{ 0 };
@@ -69,44 +81,173 @@ namespace
         CloseHandle(f);
     }
 
-    // --- shared state (touched from the UI thread, plus the watcher thread via the dispatcher) ---
+    // ---------------------------------------------------------------- state
+
+    struct Fill
+    {
+        winrt::weak_ref<Shape> shape;
+        winrt::weak_ref<wux::FrameworkElement> frame;   // the TaskbarFrame it sits in, for locating its monitor
+        wux::Media::Brush original{ nullptr };
+    };
+
+    struct Stroke
+    {
+        winrt::weak_ref<UIElement> element;
+    };
+
     std::mutex g_lock;
-    std::vector<winrt::weak_ref<UIElement>> g_targets;
+    std::vector<Fill> g_fills;
+    std::vector<Stroke> g_strokes;
     winrt::Windows::System::DispatcherQueue g_dispatcher{ nullptr };
-    bool g_hidden = true;
+    bool g_active = true;            // false once the engine lets go
     HANDLE g_loadedEvent = nullptr;
     HANDLE g_rehideEvent = nullptr;
+    HANDLE g_applyEvent = nullptr;
     bool g_watcherStarted = false;
 
-    void SetTargetsHidden(bool hidden)
+    TapState ReadState()
     {
-        std::vector<winrt::weak_ref<UIElement>> targets;
+        TapState copy{};
+        if (HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, kTapStateMap))
         {
-            std::lock_guard lock(g_lock);
-            g_hidden = hidden;
-            targets = g_targets;
-        }
-        for (auto& weak : targets)
-        {
-            if (auto el = weak.get())
+            if (auto* view = static_cast<const TapState*>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, sizeof(TapState))))
             {
-                try { el.Opacity(hidden ? 0.0 : 1.0); }
-                catch (...) {}
+                copy.version = view->version;
+                copy.border = view->border;
+                copy.count = view->count;
+                for (int i = 0; i < 8; ++i) copy.bars[i] = view->bars[i];
+                UnmapViewOfFile(view);
             }
+            CloseHandle(map);
+        }
+        if (copy.count < 0 || copy.count > 8) copy.count = 0;
+        return copy;
+    }
+
+    winrt::Windows::UI::Color ColorOf(DWORD argb)
+    {
+        return winrt::Windows::UI::ColorHelper::FromArgb(
+            static_cast<uint8_t>(argb >> 24), static_cast<uint8_t>(argb >> 16),
+            static_cast<uint8_t>(argb >> 8), static_cast<uint8_t>(argb));
+    }
+
+    wux::Media::Brush MakeBrush(int mode, DWORD argb)
+    {
+        using namespace wux::Media;
+        switch (mode)
+        {
+        case TapGlass:
+        case TapBlur:
+        {
+            AcrylicBrush brush;
+            brush.BackgroundSource(AcrylicBackgroundSource::HostBackdrop);
+            const double tint = mode == TapGlass ? 0.0 : ((argb >> 24) & 0xFF) / 255.0;
+            brush.TintColor(ColorOf(mode == TapGlass ? 0xFF000000 : (argb | 0xFF000000)));
+            brush.TintOpacity(tint);
+            brush.TintLuminosityOpacity(winrt::Windows::Foundation::IReference<double>(mode == TapGlass ? 0.0 : tint * 0.6));
+            brush.FallbackColor(ColorOf(mode == TapGlass ? 0x10000000 : argb));
+            return brush;
+        }
+        case TapTint:
+            return SolidColorBrush(ColorOf(argb));
+        case TapClear:
+        default:
+            return SolidColorBrush(winrt::Windows::UI::Colors::Transparent());
         }
     }
 
-    void PostHidden(bool hidden)
+    // Which monitor's look applies to this taskbar? Find where it is on screen.
+    const TapBar* BarFor(const Fill& fill, const TapState& state)
+    {
+        if (state.count <= 0) return nullptr;
+        if (state.count == 1) return &state.bars[0];
+        try
+        {
+            if (auto frame = fill.frame.get())
+            {
+                if (auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(frame))
+                {
+                    auto r = peer.GetBoundingRectangle();
+                    POINT center{ static_cast<LONG>(r.X + r.Width / 2), static_cast<LONG>(r.Y + r.Height / 2) };
+                    for (int i = 0; i < state.count; ++i)
+                        if (PtInRect(&state.bars[i].monitor, center)) return &state.bars[i];
+                }
+            }
+        }
+        catch (...) {}
+        return &state.bars[0];
+    }
+
+    BOOL CALLBACK SetTaskbarBorder(HWND hwnd, LPARAM lp)
+    {
+        wchar_t cls[64]{};
+        GetClassNameW(hwnd, cls, 64);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid == GetCurrentProcessId() && (wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0))
+        {
+            // DWMWA_BORDER_COLOR (34): DWMWA_COLOR_NONE hides the window outline, DEFAULT restores it.
+            COLORREF color = lp ? 0xFFFFFFFF : 0xFFFFFFFE;
+            DwmSetWindowAttribute(hwnd, 34, &color, sizeof(color));
+        }
+        return TRUE;
+    }
+
+    // Runs on Explorer's UI thread.
+    void ApplyAll()
+    {
+        std::vector<Fill> fills;
+        std::vector<Stroke> strokes;
+        bool active;
+        {
+            std::lock_guard lock(g_lock);
+            fills = g_fills;
+            strokes = g_strokes;
+            active = g_active;
+        }
+
+        if (!active)
+        {
+            for (auto& f : fills)
+                if (auto s = f.shape.get()) { try { s.Fill(f.original); s.Opacity(1.0); } catch (...) {} }
+            for (auto& st : strokes)
+                if (auto e = st.element.get()) { try { e.Opacity(1.0); } catch (...) {} }
+            EnumWindows(SetTaskbarBorder, 1);
+            return;
+        }
+
+        const TapState state = ReadState();
+        const bool border = state.border != 0;
+        for (auto& f : fills)
+        {
+            auto s = f.shape.get();
+            if (!s) continue;
+            try
+            {
+                const TapBar* bar = BarFor(f, state);
+                if (!bar || bar->mode == TapNormal) s.Fill(f.original);
+                else s.Fill(MakeBrush(bar->mode, bar->argb));
+                s.Opacity(1.0);
+            }
+            catch (...) {}
+        }
+        for (auto& st : strokes)
+            if (auto e = st.element.get()) { try { e.Opacity(border ? 1.0 : 0.0); } catch (...) {} }
+        EnumWindows(SetTaskbarBorder, border ? 1 : 0);
+    }
+
+    void PostApply(bool active)
     {
         winrt::Windows::System::DispatcherQueue dq{ nullptr };
         {
             std::lock_guard lock(g_lock);
+            g_active = active;
             dq = g_dispatcher;
         }
-        if (dq) dq.TryEnqueue([hidden] { SetTargetsHidden(hidden); });
+        if (dq) dq.TryEnqueue([] { ApplyAll(); });
     }
 
-    // Waits on the engine's hold mutex. Released or abandoned = engine paused/quit/crashed.
+    // Follows the engine: new looks (apply event), let go (mutex released/abandoned), come back (rehide).
     DWORD WINAPI Watcher(void*)
     {
         for (;;)
@@ -114,17 +255,23 @@ namespace
             HANDLE hold = OpenMutexW(SYNCHRONIZE, FALSE, kTapHoldMutex);
             if (hold)
             {
-                DWORD r = WaitForSingleObject(hold, INFINITE);
-                if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED) ReleaseMutex(hold);
+                HANDLE waits[] = { hold, g_applyEvent };
+                for (;;)
+                {
+                    DWORD r = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+                    if (r == WAIT_OBJECT_0 + 1) { PostApply(true); continue; }
+                    if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED_0) ReleaseMutex(hold);
+                    break;
+                }
                 CloseHandle(hold);
             }
-            TapLog(L"engine released the hold: restoring the taskbar background");
-            PostHidden(false);
+            TapLog(L"engine let go: restoring Explorer's own taskbar look");
+            PostApply(false);
 
-            // Sleep until the engine comes back and asks us to hide again.
             WaitForSingleObject(g_rehideEvent, INFINITE);
             Sleep(50);
-            PostHidden(true);
+            TapLog(L"engine is back: taking over the taskbar look again");
+            PostApply(true);
         }
     }
 
@@ -135,6 +282,7 @@ namespace
         g_watcherStarted = true;
         g_loadedEvent = CreateEventW(nullptr, TRUE, TRUE, kTapLoaded);
         g_rehideEvent = CreateEventW(nullptr, FALSE, FALSE, kTapRehide);
+        g_applyEvent = CreateEventW(nullptr, FALSE, FALSE, kTapApply);
         if (HANDLE t = CreateThread(nullptr, 0, Watcher, nullptr, 0, nullptr)) CloseHandle(t);
     }
 
@@ -145,24 +293,22 @@ namespace
         return out;
     }
 
-    // Receives the taskbar's visual tree, element by element.
+    // ---------------------------------------------------------------- visual tree
+
     struct TreeWatcher : winrt::implements<TreeWatcher, IVisualTreeServiceCallback2, winrt::non_agile>
     {
-        explicit TreeWatcher(winrt::com_ptr<IXamlDiagnostics> diag) : m_diag(std::move(diag)) { ++g_objects; }
-        ~TreeWatcher() { --g_objects; }
+        explicit TreeWatcher(winrt::com_ptr<IXamlDiagnostics> diag) : m_diag(std::move(diag)) {}
 
         void Advise()
         {
             // AdviseVisualTreeChange must not run on the UI thread or it can hang Explorer.
             auto self = get_strong();
             HANDLE t = CreateThread(nullptr, 0, [](void* p) -> DWORD {
-                auto* raw = static_cast<TreeWatcher*>(p);
                 winrt::com_ptr<TreeWatcher> keep;
-                keep.attach(raw);
+                keep.attach(static_cast<TreeWatcher*>(p));
                 try
                 {
-                    auto service = keep->m_diag.as<IVisualTreeService3>();
-                    HRESULT hr = service->AdviseVisualTreeChange(keep.get());
+                    HRESULT hr = keep->m_diag.as<IVisualTreeService3>()->AdviseVisualTreeChange(keep.get());
                     TapLog(L"AdviseVisualTreeChange = 0x%08X", static_cast<unsigned>(hr));
                 }
                 catch (...) { TapLog(L"AdviseVisualTreeChange threw 0x%08X", static_cast<unsigned>(winrt::to_hresult())); }
@@ -178,25 +324,17 @@ namespace
             const std::wstring name = TakeBstr(element.Name);
             TakeBstr(element.SrcInfo.FileName);
             TakeBstr(element.SrcInfo.Hash);
-
             try
             {
                 if (mutation == Add)
                 {
                     m_nodes[element.Handle] = Node{ relation.Parent, type };
-
-                    // Note distinct taskbar/background elements so we can see this build's layout.
-                    if (m_seen < 120 && (type.find(L"Taskbar") != std::wstring::npos || name.find(L"Background") != std::wstring::npos ||
-                                         name.find(L"Fill") != std::wstring::npos || name.find(L"Stroke") != std::wstring::npos))
+                    if (name == L"BackgroundFill" || name == L"BackgroundStroke")
                     {
-                        ++m_seen;
-                        auto parent = m_nodes.find(relation.Parent);
-                        TapLog(L"el type=%s name=%s parent=%s", type.c_str(), name.c_str(),
-                               parent != m_nodes.end() ? parent->second.type.c_str() : L"?");
+                        InstanceHandle frame = 0;
+                        if (UnderTaskbarBackground(relation.Parent, frame))
+                            Track(element.Handle, name == L"BackgroundFill", frame);
                     }
-
-                    if ((name == L"BackgroundFill" || name == L"BackgroundStroke") && UnderTaskbarBackground(relation.Parent))
-                        Track(element.Handle);
                 }
                 else if (mutation == Remove)
                 {
@@ -219,48 +357,68 @@ namespace
             std::wstring type;
         };
 
-        bool UnderTaskbarBackground(InstanceHandle handle) const
+        // Main taskbar background only (not the hover flyouts); also returns the TaskbarFrame above it.
+        bool UnderTaskbarBackground(InstanceHandle handle, InstanceHandle& frame) const
         {
-            for (int depth = 0; depth < 12 && handle; ++depth)
+            bool background = false;
+            for (int depth = 0; depth < 16 && handle; ++depth)
             {
                 auto it = m_nodes.find(handle);
-                if (it == m_nodes.end()) return false;
-                if (it->second.type.find(L"TaskbarBackground") != std::wstring::npos) return true;
+                if (it == m_nodes.end()) break;
+                if (it->second.type == L"Taskbar.TaskbarBackground") background = true;
+                if (it->second.type == L"Taskbar.TaskbarFrame") { frame = handle; return background; }
                 handle = it->second.parent;
             }
             return false;
         }
 
-        void Track(InstanceHandle handle)
+        winrt::Windows::Foundation::IInspectable FromHandle(InstanceHandle handle)
         {
             winrt::Windows::Foundation::IInspectable obj;
             if (FAILED(m_diag->GetIInspectableFromHandle(handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(obj)))))
-                return;
-            auto el = obj.try_as<UIElement>();
-            if (!el) { TapLog(L"Track: not a UIElement"); return; }
-            TapLog(L"Track: hiding a taskbar background element");
+                return nullptr;
+            return obj;
+        }
 
-            bool hidden;
+        void Track(InstanceHandle handle, bool isFill, InstanceHandle frameHandle)
+        {
+            auto obj = FromHandle(handle);
+            if (!obj) return;
             {
                 std::lock_guard lock(g_lock);
                 if (!g_dispatcher) g_dispatcher = winrt::Windows::System::DispatcherQueue::GetForCurrentThread();
-                g_targets.push_back(winrt::make_weak(el));
-                hidden = g_hidden;
             }
-            el.Opacity(hidden ? 0.0 : 1.0);
+            if (isFill)
+            {
+                auto shape = obj.try_as<Shape>();
+                if (!shape) return;
+                Fill f;
+                f.shape = winrt::make_weak(shape);
+                f.original = shape.Fill();
+                if (auto frameObj = FromHandle(frameHandle))
+                    if (auto fe = frameObj.try_as<wux::FrameworkElement>()) f.frame = winrt::make_weak(fe);
+                std::lock_guard lock(g_lock);
+                g_fills.push_back(std::move(f));
+            }
+            else
+            {
+                auto el = obj.try_as<UIElement>();
+                if (!el) return;
+                std::lock_guard lock(g_lock);
+                g_strokes.push_back(Stroke{ winrt::make_weak(el) });
+            }
+            TapLog(L"tracking taskbar %s", isFill ? L"background" : L"border line");
+            ApplyAll();
         }
 
         winrt::com_ptr<IXamlDiagnostics> m_diag;
         std::unordered_map<InstanceHandle, Node> m_nodes;
-        int m_seen = 0;
     };
 
-    // The object Windows creates inside Explorer. It is handed the diagnostics site.
+    // ---------------------------------------------------------------- COM entry
+
     struct Tap : winrt::implements<Tap, IObjectWithSite, winrt::non_agile>
     {
-        Tap() { ++g_objects; }
-        ~Tap() { --g_objects; }
-
         HRESULT STDMETHODCALLTYPE SetSite(IUnknown* site) noexcept override
         {
             try
@@ -268,15 +426,13 @@ namespace
                 m_site = nullptr;
                 m_watcher = nullptr;
                 if (!site) return S_OK;
-
                 m_site.copy_from(site);
                 TapLog(L"SetSite called in explorer pid %lu", GetCurrentProcessId());
                 auto diag = m_site.as<IXamlDiagnostics>();
-
                 StartWatcher();
                 {
                     std::lock_guard lock(g_lock);
-                    g_hidden = true;
+                    g_active = true;
                 }
                 m_watcher = winrt::make_self<TreeWatcher>(diag);
                 m_watcher->Advise();
@@ -307,14 +463,8 @@ namespace
             if (!out) return E_POINTER;
             *out = nullptr;
             if (outer) return CLASS_E_NOAGGREGATION;
-            try
-            {
-                return winrt::make_self<Tap>()->QueryInterface(riid, out);
-            }
-            catch (...)
-            {
-                return winrt::to_hresult();
-            }
+            try { return winrt::make_self<Tap>()->QueryInterface(riid, out); }
+            catch (...) { return winrt::to_hresult(); }
         }
 
         HRESULT STDMETHODCALLTYPE LockServer(BOOL) noexcept override { return S_OK; }
@@ -326,14 +476,8 @@ extern "C" HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID clsid, REFIID riid,
     if (!out) return E_POINTER;
     *out = nullptr;
     if (clsid != CLSID_VantaTap) return CLASS_E_CLASSNOTAVAILABLE;
-    try
-    {
-        return winrt::make_self<Factory>()->QueryInterface(riid, out);
-    }
-    catch (...)
-    {
-        return winrt::to_hresult();
-    }
+    try { return winrt::make_self<Factory>()->QueryInterface(riid, out); }
+    catch (...) { return winrt::to_hresult(); }
 }
 
 extern "C" HRESULT STDAPICALLTYPE DllCanUnloadNow()

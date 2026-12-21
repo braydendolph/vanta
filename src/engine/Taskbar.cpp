@@ -1,4 +1,5 @@
 #include "Taskbar.h"
+#include "../tap/TapShared.h"
 
 namespace vanta
 {
@@ -133,6 +134,24 @@ namespace vanta
         {
             return a.mode == b.mode && a.argb == b.argb;
         }
+
+        // Shared memory the hook reads: one entry per taskbar with its monitor and look.
+        TapState* SharedState()
+        {
+            static TapState* view = nullptr;
+            if (!view)
+            {
+                HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(TapState), kTapStateMap);
+                if (map) view = static_cast<TapState*>(MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, sizeof(TapState)));
+            }
+            return view;
+        }
+
+        void SignalHook()
+        {
+            static HANDLE apply = CreateEventW(nullptr, FALSE, FALSE, kTapApply);
+            if (apply) SetEvent(apply);
+        }
     }
 
     void ApplyAccent(HWND hwnd, const Look& look)
@@ -212,7 +231,7 @@ namespace vanta
         return m_bars.empty() ? nullptr : m_bars.front().hwnd;
     }
 
-    void Taskbars::Update(const Config& cfg)
+    void Taskbars::Update(const Config& cfg, bool hookPaints)
     {
         // Drop taskbars that vanished (Explorer restart).
         bool stale = m_bars.empty();
@@ -229,6 +248,7 @@ namespace vanta
             if (IsStartOrSearch(fg)) startMonitor = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
         }
 
+        bool changed = false;
         for (auto& bar : m_bars)
         {
             bar.monitor = MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTONEAREST);
@@ -244,11 +264,41 @@ namespace vanta
                              : state == BarState::Maximized ? cfg.maximized
                              : cfg.desktop;
 
-            if (!bar.applied || !SameLook(want, bar.look))
+            const Look accent = hookPaints ? Look{ LookMode::Clear, 0 } : want;
+            if (!bar.applied || !SameLook(want, bar.look) || !SameLook(accent, bar.accent))
             {
                 bar.look = want;
+                bar.accent = accent;
                 bar.applied = true;
-                ApplyAccent(bar.hwnd, want);
+                ApplyAccent(bar.hwnd, accent);
+                changed = true;
+            }
+        }
+
+        if (hookPaints)
+        {
+            if (TapState* st = SharedState())
+            {
+                const int border = cfg.border ? 1 : 0;
+                bool differs = st->count != static_cast<int>(m_bars.size()) || st->border != border;
+                int n = 0;
+                for (const auto& bar : m_bars)
+                {
+                    if (n >= 8) break;
+                    MONITORINFO mi{ sizeof(mi) };
+                    GetMonitorInfoW(bar.monitor, &mi);
+                    TapBar tb{ mi.rcMonitor, static_cast<int>(bar.look.mode), bar.look.argb };
+                    const TapBar& old = st->bars[n];
+                    if (!EqualRect(&old.monitor, &tb.monitor) || old.mode != tb.mode || old.argb != tb.argb) differs = true;
+                    st->bars[n++] = tb;
+                }
+                st->count = n;
+                st->border = border;
+                if (differs || changed)
+                {
+                    InterlockedIncrement(&st->version);
+                    SignalHook();
+                }
             }
         }
     }
@@ -256,7 +306,7 @@ namespace vanta
     void Taskbars::Reapply()
     {
         for (auto& bar : m_bars)
-            if (bar.applied && IsWindow(bar.hwnd)) ApplyAccent(bar.hwnd, bar.look);
+            if (bar.applied && IsWindow(bar.hwnd)) ApplyAccent(bar.hwnd, bar.accent);
     }
 
     void Taskbars::Restore()

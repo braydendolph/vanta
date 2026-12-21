@@ -83,8 +83,25 @@ namespace vanta::tap
         GetWindowThreadProcessId(tray, &pid);
         if (!pid) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 
-        const std::wstring dll = ExeDir() + L"Vanta.Tap.dll";
-        if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        const std::wstring source = ExeDir() + L"Vanta.Tap.dll";
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        if (!GetFileAttributesExW(source.c_str(), GetFileExInfoStandard, &info)) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+
+        // Explorer keeps a loaded hook locked until it restarts. Loading a copy named after this
+        // build means updates never fight that lock, and the install folder stays replaceable.
+        std::wstring dir;
+        PWSTR local = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
+        {
+            dir = std::wstring(local) + L"\\Vanta\\hook";
+            CoTaskMemFree(local);
+        }
+        CreateDirectoryW(dir.c_str(), nullptr);
+        wchar_t name[96];
+        swprintf_s(name, L"\\Vanta.Tap.%08lX%08lX.dll", info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime);
+        const std::wstring dll = dir + name;
+        if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES && !CopyFileW(source.c_str(), dll.c_str(), TRUE))
+            Log(L"tap::Attach: copying the hook failed (%lu)", GetLastError());
 
         static HMODULE xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!xaml) { Log(L"tap::Attach: Windows.UI.Xaml.dll failed to load (%lu)", GetLastError()); return HRESULT_FROM_WIN32(GetLastError()); }

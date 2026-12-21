@@ -117,6 +117,7 @@ namespace vanta
         WriteLook(file, L"Desktop", desktop);
         WriteLook(file, L"Maximized", maximized);
         WritePrivateProfileStringW(L"Taskbar", L"StartState", b(startState), file.c_str());
+        WritePrivateProfileStringW(L"Taskbar", L"Border", b(border), file.c_str());
         WriteLook(file, L"Start", start);
 
         WritePrivateProfileStringW(L"Desktop", L"Icons", n(static_cast<int>(icons)).c_str(), file.c_str());
@@ -144,6 +145,7 @@ namespace vanta
         desktop = ReadLook(file, L"Desktop", def.desktop);
         maximized = ReadLook(file, L"Maximized", def.maximized);
         startState = ReadBool(file, L"Taskbar", L"StartState", def.startState);
+        border = ReadBool(file, L"Taskbar", L"Border", def.border);
         start = ReadLook(file, L"Start", def.start);
 
         int iconMode = ReadInt(file, L"Desktop", L"Icons", static_cast<int>(def.icons));

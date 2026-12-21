@@ -29,6 +29,7 @@ public sealed partial class TaskbarPage : Page
         MaximizedLook.Value = cfg.Maximized;
         StartLook.Value = cfg.Start;
         StartStateSwitch.IsOn = cfg.StartState;
+        BorderSwitch.IsOn = cfg.Border;
 
         AutoHideSwitch.IsOn = Safe(() => WindowsTweaks.AutoHide);
         AlignBox.SelectedIndex = Math.Clamp(Safe(() => WindowsTweaks.Alignment), 0, 1);
@@ -80,6 +81,14 @@ public sealed partial class TaskbarPage : Page
         if (_loading) return;
         var cfg = VantaConfig.Load();
         cfg.StartState = StartStateSwitch.IsOn;
+        cfg.Save();
+    }
+
+    private void BorderSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var cfg = VantaConfig.Load();
+        cfg.Border = BorderSwitch.IsOn;
         cfg.Save();
     }
 

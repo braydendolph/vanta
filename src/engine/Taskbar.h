@@ -14,7 +14,9 @@ namespace vanta
         void Refresh();
 
         // Work out each taskbar's state from the windows on its monitor and apply the configured look.
-        void Update(const Config& cfg);
+        // With the hook loaded (Windows 11 XAML taskbar) the hook paints the background and the
+        // window itself is kept clear; otherwise the DWM accent does all the work.
+        void Update(const Config& cfg, bool hookPaints);
 
         // Re-apply the last looks without recomputing (Explorer sometimes resets them).
         void Reapply();
@@ -31,6 +33,7 @@ namespace vanta
             HWND hwnd = nullptr;
             HMONITOR monitor = nullptr;
             Look look{};
+            Look accent{};
             bool applied = false;
         };
         std::vector<Bar> m_bars;

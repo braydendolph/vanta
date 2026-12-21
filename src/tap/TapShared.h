@@ -1,5 +1,8 @@
 // Shared between VantaEngine.exe and Vanta.Tap.dll.
+// The "Tap2" in the names is the protocol version: an older hook still loaded in Explorer
+// listens on different names and simply stays out of the way.
 #pragma once
+#include <windows.h>
 #include <guiddef.h>
 
 // {0E15754A-6F20-4452-993D-498537079DED}
@@ -8,8 +11,29 @@ inline constexpr CLSID CLSID_VantaTap =
 
 // Held by the engine while effects are on. When it is released (pause, quit or crash)
 // the TAP restores the taskbar's own background.
-inline constexpr wchar_t kTapHoldMutex[] = L"Local\\Vanta.Tap.Hold";
-// Set by the engine to ask an already-loaded TAP to hide the background again.
-inline constexpr wchar_t kTapRehide[] = L"Local\\Vanta.Tap.Rehide";
+inline constexpr wchar_t kTapHoldMutex[] = L"Local\\Vanta.Tap2.Hold";
+// Set by the engine to ask an already-loaded TAP to take over again.
+inline constexpr wchar_t kTapRehide[] = L"Local\\Vanta.Tap2.Rehide";
 // Exists while the TAP is loaded in Explorer.
-inline constexpr wchar_t kTapLoaded[] = L"Local\\Vanta.Tap.Loaded";
+inline constexpr wchar_t kTapLoaded[] = L"Local\\Vanta.Tap2.Loaded";
+// Shared memory with what each taskbar should look like, and the event that says it changed.
+inline constexpr wchar_t kTapStateMap[] = L"Local\\Vanta.Tap2.State";
+inline constexpr wchar_t kTapApply[] = L"Local\\Vanta.Tap2.Apply";
+
+// Same numbers as vanta::LookMode.
+enum TapMode : int { TapClear = 0, TapBlur = 1, TapTint = 2, TapNormal = 3, TapGlass = 4 };
+
+struct TapBar
+{
+    RECT monitor;   // screen rectangle of the monitor this taskbar is on
+    int mode;       // TapMode
+    DWORD argb;     // tint, 0xAARRGGBB
+};
+
+struct TapState
+{
+    volatile LONG version;
+    int border;     // 1 = keep the thin line along the taskbar's top edge
+    int count;
+    TapBar bars[8];
+};

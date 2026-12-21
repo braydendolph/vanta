@@ -37,6 +37,7 @@ public sealed class VantaConfig
     public Look Desktop { get; set; } = new(LookMode.Clear, 0x00000000);
     public Look Maximized { get; set; } = new(LookMode.Glass, 0x00000000);
     public bool StartState { get; set; } = true;
+    public bool Border { get; set; }
     public Look Start { get; set; } = new(LookMode.Blur, 0x33101418);
 
     // [Desktop]
@@ -58,6 +59,7 @@ public sealed class VantaConfig
         c.Desktop = ReadLook(ini, "Desktop", c.Desktop);
         c.Maximized = ReadLook(ini, "Maximized", c.Maximized);
         c.StartState = Bool(ini, "Taskbar", "StartState", c.StartState);
+        c.Border = Bool(ini, "Taskbar", "Border", c.Border);
         c.Start = ReadLook(ini, "Start", c.Start);
 
         c.Icons = (IconMode)Math.Clamp(Int(ini, "Desktop", "Icons", (int)c.Icons), 0, 2);
@@ -80,6 +82,7 @@ public sealed class VantaConfig
         WriteLook(ini, "Desktop", Desktop);
         WriteLook(ini, "Maximized", Maximized);
         ini.Set("Taskbar", "StartState", B(StartState));
+        ini.Set("Taskbar", "Border", B(Border));
         WriteLook(ini, "Start", Start);
 
         ini.Set("Desktop", "Icons", ((int)Icons).ToString(CultureInfo.InvariantCulture));

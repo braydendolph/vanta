@@ -194,7 +194,7 @@ namespace
             SetTimer(g_wnd, kTimerReapply, 1000, nullptr);
         }
         g_bars.Refresh();
-        g_bars.Update(g_cfg);
+        g_bars.Update(g_cfg, tap::Needed());
     }
 
     void EffectsOff()
@@ -258,7 +258,7 @@ namespace
             case kTimerRecompute:
                 KillTimer(hwnd, kTimerRecompute);
                 g_recomputePending = false;
-                if (g_effectsOn) g_bars.Update(g_cfg);
+                if (g_effectsOn) g_bars.Update(g_cfg, tap::Needed());
                 return 0;
             case kTimerReapply:
                 if (g_effectsOn) g_bars.Reapply();

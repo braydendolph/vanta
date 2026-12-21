@@ -27,6 +27,7 @@ namespace vanta
         Look desktop{ LookMode::Clear, 0x00000000 };
         Look maximized{ LookMode::Glass, 0x00000000 };  // nearly clear, the faintest blur
         bool startState = true;
+        bool border = false;          // thin line along the taskbar's top edge
         Look start{ LookMode::Blur, 0x33101418 };
 
         // [Desktop]

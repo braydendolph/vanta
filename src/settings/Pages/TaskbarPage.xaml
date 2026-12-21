@@ -17,6 +17,10 @@
             </c:SettingCard>
 
             <StackPanel x:Name="LooksPanel">
+                <c:SettingCard Header="Border" Glyph="&#xE81E;"
+                               Description="The thin line along the top edge of the taskbar.">
+                    <ToggleSwitch x:Name="BorderSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="BorderSwitch_Toggled"/>
+                </c:SettingCard>
                 <TextBlock Text="Looks" Style="{StaticResource SectionHeader}"/>
                 <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
                               Description="When no app fills the screen."/>
