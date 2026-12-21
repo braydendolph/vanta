@@ -54,9 +54,9 @@ Filename: "{app}\VantaEngine.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\Vanta.exe"; Description: "Open Vanta"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-; Put desktop folders back to their own Windows icons before the files go.
+Filename: "{cmd}"; Parameters: "/c taskkill /f /im Vanta.exe & taskkill /f /im VantaEngine.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopVanta"
+; Put desktop folders back to their own Windows icons (engine stopped first so it cannot re-apply them).
 Filename: "{app}\Vanta.exe"; Parameters: "--folder-icons --restore"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreFolders"
-Filename: "{cmd}"; Parameters: "/c taskkill /f /im Vanta.exe & taskkill /f /im VantaEngine.exe"; Flags: runhidden; RunOnceId: "StopVanta"
 
 [UninstallDelete]
 Type: files; Name: "{userprograms}\Vanta Apps.lnk"
