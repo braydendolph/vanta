@@ -42,6 +42,8 @@ internal sealed class PagedGrid : Grid
 
     public event Action<AppEntry>? Invoked;
 
+    public bool LabelShadow { get; set; }
+
     public PagedGrid(GridMetrics metrics, StackPanel dots, Brush label, bool lightGlass)
     {
         _m = metrics;
@@ -107,7 +109,7 @@ internal sealed class PagedGrid : Grid
             {
                 int index = p * _m.PerPage + i;
                 if (index >= _items.Count) break;
-                var tile = Tile.Create(_items[index], _m, _label, _lightGlass, e => Invoked?.Invoke(e));
+                var tile = Tile.Create(_items[index], _m, _label, _lightGlass, e => Invoked?.Invoke(e), LabelShadow);
                 SetColumn(tile, i % _m.Columns);
                 SetRow(tile, i / _m.Columns);
                 grid.Children.Add(tile);
@@ -187,7 +189,7 @@ internal static class Tile
         "HorizontalContentAlignment='Stretch' VerticalContentAlignment='Stretch' CornerRadius='14'/>" +
         "</ControlTemplate></Setter.Value></Setter></Style>");
 
-    public static Button Create(AppEntry e, GridMetrics m, Brush label, bool lightGlass, Action<AppEntry> invoke)
+    public static Button Create(AppEntry e, GridMetrics m, Brush label, bool lightGlass, Action<AppEntry> invoke, bool labelShadow = false)
     {
         double icon = m.IconSize;
         var placeholder = new Border
@@ -215,7 +217,8 @@ internal static class Tile
             Width = m.CellWidth - 10,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        var stack = new StackPanel { Spacing = 9, Padding = new Thickness(0, 8, 0, 0), Children = { iconHost, text } };
+        UIElement labelView = labelShadow ? Motion.WithTextShadow(text) : text;
+        var stack = new StackPanel { Spacing = 9, Padding = new Thickness(0, 8, 0, 0), Children = { iconHost, labelView } };
 
         var button = new Button
         {

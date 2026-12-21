@@ -105,7 +105,7 @@ public static class AppCatalog
     /// to modern ones. Crop to the visible part, so every icon fills its tile the same way; a very
     /// small one is flagged so the tile can sit it on a plate instead of blowing it up.
     /// </summary>
-    private static (byte[] Pixels, int Width, int Height, bool Small) Normalize(byte[] px, int w, int h)
+    internal static (byte[] Pixels, int Width, int Height, bool Small) Normalize(byte[] px, int w, int h)
     {
         int minX = w, minY = h, maxX = -1, maxY = -1;
         for (int y = 0; y < h; y++)

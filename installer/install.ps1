@@ -51,6 +51,9 @@ function New-Shortcut($path, $target) {
 if ($Uninstall) {
     Say 'Removing Vanta...'
     Stop-Vanta
+    # Give the desktop folders their Windows icons back (Vanta points their desktop.ini at its own).
+    $vexe = Join-Path $Dest 'Vanta.exe'
+    if (Test-Path $vexe) { try { Start-Process $vexe -ArgumentList '--folder-icons', '--restore' -Wait -WindowStyle Hidden } catch { } }
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vanta -ErrorAction SilentlyContinue
     Remove-Item $StartMenu, $DesktopLnk, (Join-Path (Split-Path $StartMenu) 'Vanta Apps.lnk') -Force -ErrorAction SilentlyContinue
     Remove-Item $UninstKey -Recurse -Force -ErrorAction SilentlyContinue

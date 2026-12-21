@@ -25,6 +25,12 @@ namespace vanta::folders
     // Returns true when the click is on a (cached) folder icon.
     bool NoteClick(POINT pt);
 
+    // Main thread. Keeps the desktop folders' icons in line with the setting: runs
+    // "Vanta.exe --folder-icons" now if the setting changed (or at start-up), and again whenever
+    // something on the desktop changes (watched with a change notification, debounced).
+    void SetIconStyle(bool enabled, wchar_t style);
+    void StopIconWatch();
+
     // Main thread: start a hidden popup process ahead of time (Vanta.exe --folder-warm) if none
     // is waiting, so opening a folder is instant.
     void Prewarm();

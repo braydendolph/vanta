@@ -45,7 +45,24 @@ internal sealed class TransparentBackdrop : SystemBackdrop
 internal static class ScreenSnapshot
 {
     /// <param name="scale">1 for full resolution; 0.5 halves it (plenty under heavy blur, 4x less memory).</param>
-    public static WriteableBitmap? Capture(int x, int y, int w, int h, double scale = 1)
+    public static WriteableBitmap? Capture(int x, int y, int w, int h, double scale = 1) => Capture(x, y, w, h, scale, 0, null);
+
+    /// <summary>
+    /// Captures a screen area, optionally blurred (box blur, three passes, edges clamped so there is
+    /// no dark or light halo at the borders). Reuses <paramref name="reuse"/> when it is the right size.
+    /// </summary>
+    public static WriteableBitmap? Capture(int x, int y, int w, int h, double scale, int blurRadius, WriteableBitmap? reuse)
+    {
+        var shot = CapturePixels(x, y, w, h, scale);
+        if (shot is not { } p) return null;
+        if (blurRadius > 0) Blur(p.Px, p.W, p.H, blurRadius);
+        var wb = reuse is not null && reuse.PixelWidth == p.W && reuse.PixelHeight == p.H ? reuse : new WriteableBitmap(p.W, p.H);
+        using (var s = wb.PixelBuffer.AsStream()) s.Write(p.Px, 0, p.Px.Length);
+        wb.Invalidate();
+        return wb;
+    }
+
+    private static (byte[] Px, int W, int H)? CapturePixels(int x, int y, int w, int h, double scale)
     {
         if (w <= 0 || h <= 0) return null;
         int bw = Math.Max(1, (int)(w * scale)), bh = Math.Max(1, (int)(h * scale));
@@ -70,11 +87,7 @@ internal static class ScreenSnapshot
             Marshal.Copy(bits, px, 0, px.Length);
             var span = MemoryMarshal.Cast<byte, uint>(px.AsSpan());
             for (int i = 0; i < span.Length; i++) span[i] |= 0xFF000000; // GDI leaves alpha at 0
-
-            var wb = new WriteableBitmap(bw, bh);
-            using (var s = wb.PixelBuffer.AsStream()) s.Write(px, 0, px.Length);
-            wb.Invalidate();
-            return wb;
+            return (px, bw, bh);
         }
         catch { return null; }
         finally
@@ -85,6 +98,65 @@ internal static class ScreenSnapshot
             ReleaseDC(IntPtr.Zero, screen);
         }
     }
+
+    // Three box blurs approximate a gaussian. Separable, running sums, edges clamped.
+    private static void Blur(byte[] px, int w, int h, int r)
+    {
+        var tmp = new byte[px.Length];
+        for (int pass = 0; pass < 3; pass++)
+        {
+            BoxH(px, tmp, w, h, r);
+            BoxV(tmp, px, w, h, r);
+        }
+    }
+
+    private static void BoxH(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int n = 2 * r + 1;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w * 4;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                int sum = 0;
+                for (int k = -r; k <= r; k++) sum += src[row + Math.Clamp(k, 0, w - 1) * 4 + ch];
+                for (int x = 0; x < w; x++)
+                {
+                    dst[row + x * 4 + ch] = (byte)(sum / n);
+                    sum += src[row + Math.Min(x + r + 1, w - 1) * 4 + ch] - src[row + Math.Max(x - r, 0) * 4 + ch];
+                }
+            }
+            for (int x = 0; x < w; x++) dst[row + x * 4 + 3] = 255;
+        }
+    }
+
+    private static void BoxV(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int n = 2 * r + 1, stride = w * 4;
+        for (int x = 0; x < w; x++)
+        {
+            for (int ch = 0; ch < 3; ch++)
+            {
+                int col = x * 4 + ch, sum = 0;
+                for (int k = -r; k <= r; k++) sum += src[Math.Clamp(k, 0, h - 1) * stride + col];
+                for (int y = 0; y < h; y++)
+                {
+                    dst[y * stride + col] = (byte)(sum / n);
+                    sum += src[Math.Min(y + r + 1, h - 1) * stride + col] - src[Math.Max(y - r, 0) * stride + col];
+                }
+            }
+            for (int y = 0; y < h; y++) dst[y * stride + x * 4 + 3] = 255;
+        }
+    }
+
+    /// <summary>
+    /// Leaves a window out of screen captures, so the area behind it can be captured while it is
+    /// open (to keep the glass right while the window is dragged). False on old Windows builds.
+    /// </summary>
+    public static bool ExcludeFromCapture(IntPtr hwnd, bool exclude) =>
+        SetWindowDisplayAffinity(hwnd, exclude ? 0x11u /* WDA_EXCLUDEFROMCAPTURE */ : 0u /* WDA_NONE */);
+
+    [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER
@@ -189,6 +261,34 @@ internal static class Motion
         void Size() => geo.Size = new Vector2((float)e.ActualWidth, (float)e.ActualHeight);
         e.SizeChanged += (_, _) => Size();
         Size();
+    }
+
+    /// <summary>A soft shadow under a text block (keeps white labels readable on any wallpaper).</summary>
+    public static Grid WithTextShadow(TextBlock text, float blur = 5, float opacity = 0.65f)
+    {
+        var shadowHost = new Canvas { IsHitTestVisible = false };
+        var host = new Grid { Children = { shadowHost, text } };
+        var c = V(text).Compositor;
+        var sprite = c.CreateSpriteVisual();
+        var shadow = c.CreateDropShadow();
+        shadow.BlurRadius = blur;
+        shadow.Offset = new Vector3(0, 1, 0);
+        shadow.Color = Windows.UI.Color.FromArgb((byte)(255 * opacity), 0, 0, 0);
+        sprite.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(shadowHost, sprite);
+        void Sync()
+        {
+            try
+            {
+                shadow.Mask = text.GetAlphaMask();
+                sprite.Size = new Vector2((float)text.ActualWidth, (float)text.ActualHeight);
+                var off = text.TransformToVisual(host).TransformPoint(new Windows.Foundation.Point(0, 0));
+                sprite.Offset = new Vector3((float)off.X, (float)off.Y, 0);
+            }
+            catch { }
+        }
+        text.SizeChanged += (_, _) => Sync();
+        return host;
     }
 
     /// <summary>

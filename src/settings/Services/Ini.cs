@@ -73,6 +73,9 @@ public sealed class Ini
         keys.Add((key, value));
     }
 
+    public void RemoveSection(string section) =>
+        _sections.RemoveAll(s => string.Equals(s.Section, section, StringComparison.OrdinalIgnoreCase));
+
     public void Remove(string section, string key)
     {
         var keys = SectionKeys(section, create: false);
