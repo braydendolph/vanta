@@ -11,6 +11,9 @@ namespace vanta::folders
     void SetEnabled(bool on);
     bool Enabled();                    // any thread
 
+    // Main thread: Explorer restarted, so the icon positions must be read again.
+    void Invalidate();
+
     // Mouse hook thread, first click of a possible double-click. Cheap: if the click is on the
     // desktop icons and the cache is older than 2 s, a thread-pool refresh is queued.
     // Returns true when the click is on a (cached) folder icon.

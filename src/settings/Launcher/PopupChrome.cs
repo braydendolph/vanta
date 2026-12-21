@@ -100,6 +100,7 @@ internal sealed class PopupChrome
         keybd_event(0x12, 0, 0, UIntPtr.Zero);
         keybd_event(0x12, 0, 2 /* KEYEVENTF_KEYUP */, UIntPtr.Zero);
         SetForegroundWindow(Hwnd);
+        Log($"shown with the Alt fallback; in front: {GetForegroundWindow() == Hwnd}");
     }
 
     public static double ScaleAt(int x, int y)
@@ -111,6 +112,40 @@ internal sealed class PopupChrome
     // ---- Windows.System.DispatcherQueue, which the backdrop controllers need ----
 
     private static object? _dqController;
+
+    /// <summary>
+    /// Shapes the window itself to a rounded rectangle. Whatever happens with transparency on a
+    /// given Windows build, nothing outside the card can show (no black corners or edges).
+    /// </summary>
+    public void SetRoundRegion(int width, int height, int radius)
+    {
+        var rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+        if (rgn != IntPtr.Zero && SetWindowRgn(Hwnd, rgn, true) == 0) DeleteObject(rgn);   // on success Windows owns it
+    }
+
+    /// <summary>Tells the engine the folder popup is on screen (it opens File Explorer if this never comes).</summary>
+    public static void SignalFolderShown()
+    {
+        try
+        {
+            using var ev = System.Threading.EventWaitHandle.OpenExisting(@"Local\Vanta.Folder.Shown");
+            ev.Set();
+        }
+        catch { }   // started from settings (Preview): nobody is waiting
+    }
+
+    /// <summary>A few lines in %LOCALAPPDATA%\Vanta\popup.log, kept small.</summary>
+    public static void Log(string text)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(Vanta.Services.VantaConfig.Folder, "popup.log");
+            var info = new System.IO.FileInfo(path);
+            if (info.Exists && info.Length > 64 * 1024) info.Delete();
+            System.IO.File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{Environment.ProcessId}] {text}\r\n");
+        }
+        catch { }
+    }
 
     /// <summary>Gives the idle, hidden process's memory back to Windows (it pages back in on use).</summary>
     public static void TrimMemory()
@@ -166,6 +201,9 @@ internal sealed class PopupChrome
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint pid);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wp, ref COPYDATASTRUCT cds, uint flags, uint timeout, out IntPtr result);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr rgn, bool redraw);
     [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
 
     internal static void EnsureDispatcherQueue()

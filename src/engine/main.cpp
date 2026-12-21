@@ -385,6 +385,7 @@ namespace
                 KillTimer(hwnd, kTimerExplorer);
                 if (g_effectsOn) { tap::Release(); g_effectsOn = false; RemoveEventHooks(); }
                 ApplyConfig();
+                folders::Invalidate();
                 return 0;
             }
             break;

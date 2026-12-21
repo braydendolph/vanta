@@ -21,6 +21,9 @@ public sealed class AppEntry : INotifyPropertyChanged
 
     public string ShellPath => ViaAppsFolder ? @"shell:AppsFolder\" + Target : Target;
 
+    /// <summary>The app only has a small icon: shown on a soft rounded plate instead of blown up.</summary>
+    public bool SmallIcon { get; set; }
+
     private ImageSource? _icon;
     public ImageSource? Icon
     {

@@ -4,18 +4,17 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Vanta folder">
 
-    <!-- The window is transparent; everything visible is the rounded glass card. -->
+    <!-- The window is shaped to the card (a rounded window region), so nothing outside it can ever
+         show. Under the card lies a still image of what was on screen there: the glass blurs it, and
+         wherever the card isn't (anti-aliased corners, the open/close animation) it simply looks
+         like the desktop. -->
     <Grid x:Name="Root" Background="Transparent" Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
+        <Image x:Name="Snapshot" Stretch="Fill" IsHitTestVisible="False"/>
         <Grid x:Name="Card">
-            <Grid x:Name="Shadow" IsHitTestVisible="False"/>
-
-            <Grid x:Name="Bubble" HorizontalAlignment="Left" VerticalAlignment="Top">
-                <!-- What was on screen behind the card, blurred by the glass brush above it. -->
-                <Canvas IsHitTestVisible="False">
-                    <Image x:Name="Snapshot" Stretch="Fill"/>
-                </Canvas>
+            <Grid x:Name="Bubble">
                 <Border x:Name="Glass" CornerRadius="26" IsHitTestVisible="False"/>
-                <Border x:Name="Rim" CornerRadius="26" BorderThickness="1" IsHitTestVisible="False"/>
+                <Border x:Name="Edge" CornerRadius="26" BorderThickness="1" BorderBrush="#38000000" IsHitTestVisible="False"/>
+                <Border x:Name="Rim" CornerRadius="25" Margin="1" BorderThickness="1" IsHitTestVisible="False"/>
 
                 <Grid Padding="22,14,22,14">
                     <Grid.RowDefinitions>

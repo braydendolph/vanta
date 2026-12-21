@@ -85,7 +85,7 @@ public sealed partial class LauncherWindow : Window
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cur.X, cur.Y), DisplayAreaFallback.Primary).WorkArea;
         double scale = PopupChrome.ScaleAt(cur.X, cur.Y);
         AppWindow.MoveAndResize(area);
-        Snapshot.Source = ScreenSnapshot.Capture(area.X, area.Y, area.Width, area.Height, 0.5);
+        Snapshot.Source = ScreenSnapshot.Capture(area.X, area.Y, area.Width, area.Height, area.Width > 2560 ? 0.5 : 1) ?? Snapshot.Source;
 
         // Fixed Apple-like sizes; only the number of rows (and, on narrow screens, columns) follows the screen.
         double wDip = area.Width / scale, hDip = area.Height / scale;
@@ -209,7 +209,6 @@ public sealed partial class LauncherWindow : Window
         {
             if (!_dismissing) return;   // reopened meanwhile
             _chrome.Hide();
-            Snapshot.Source = null;
             _idle.Start();
             _trim.Start();
         });

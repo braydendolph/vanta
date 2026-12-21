@@ -198,6 +198,8 @@ internal static class Tile
         };
         var image = new Image { Width = icon, Height = icon, Stretch = Stretch.Uniform };
         var iconHost = new Grid { Width = icon, Height = icon, HorizontalAlignment = HorizontalAlignment.Center, Children = { placeholder, image } };
+        // Old apps with only a tiny icon: a soft rounded plate, the icon centred on it, like macOS does.
+        var plateBrush = new SolidColorBrush(lightGlass ? Windows.UI.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF) : Windows.UI.Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
         ElementCompositionPreview.SetIsTranslationEnabled(iconHost, true);
         Motion.V(iconHost).CenterPoint = new Vector3((float)icon / 2, (float)icon / 2, 0);
 
@@ -242,7 +244,12 @@ internal static class Tile
         {
             if (e.Icon is null) return;
             image.Source = e.Icon;
-            placeholder.Visibility = Visibility.Collapsed;
+            if (e.SmallIcon)
+            {
+                placeholder.Background = plateBrush;
+                image.Width = image.Height = Math.Round(icon * 0.62);
+            }
+            else placeholder.Visibility = Visibility.Collapsed;
             if (animate)
             {
                 Motion.SetOpacityNow(image, 0);

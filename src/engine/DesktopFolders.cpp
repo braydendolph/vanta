@@ -2,6 +2,7 @@
 #include <ole2.h>
 #include <oleacc.h>
 #include <atomic>
+#include <memory>
 #include <cwctype>
 #pragma comment(lib, "oleacc")
 
@@ -157,6 +158,8 @@ namespace vanta::folders
         {
             g_builtAt = 0;
             QueueRefresh();
+            // Ready the popup process too, so even the first folder opens without a cold start.
+            Prewarm();
         }
         else
         {
@@ -168,6 +171,13 @@ namespace vanta::folders
     }
 
     bool Enabled() { return g_enabled; }
+
+    void Invalidate()
+    {
+        if (!g_enabled) return;
+        g_builtAt = 0;
+        QueueRefresh();
+    }
 
     bool NoteClick(POINT pt)
     {
@@ -204,7 +214,9 @@ namespace vanta::folders
 
     bool FolderAt(POINT pt)
     {
-        if (!g_enabled || !IsDesktopListAt(pt)) return false;
+        // No cache yet (Explorer still starting, first click of the session): leave the
+        // double-click to Explorer rather than risk eating it.
+        if (!g_enabled || g_builtAt == 0 || !IsDesktopListAt(pt)) return false;
         bool hit = false;
         AcquireSRWLockExclusive(&g_lock);
         for (const auto& c : g_cells)
@@ -215,12 +227,53 @@ namespace vanta::folders
         return hit;
     }
 
+    namespace
+    {
+        constexpr wchar_t kShownEvent[] = L"Local\\Vanta.Folder.Shown";   // set by the popup once it's on screen
+        HANDLE g_shown = nullptr;
+
+        struct Watch { std::wstring path; };
+
+        // If the popup didn't show up in time, open the folder in File Explorer, so a double-click
+        // is never simply lost.
+        void CALLBACK CheckShown(PTP_CALLBACK_INSTANCE, void* ctx, PTP_TIMER timer)
+        {
+            std::unique_ptr<Watch> w(static_cast<Watch*>(ctx));
+            if (WaitForSingleObject(g_shown, 0) != WAIT_OBJECT_0)
+            {
+                Log(L"Folder popup didn't appear; opening the folder in File Explorer instead");
+                std::wstring cmd = L"explorer.exe \"" + w->path + L"\"";
+                STARTUPINFOW si{ sizeof(si) };
+                PROCESS_INFORMATION pi{};
+                if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+                {
+                    CloseHandle(pi.hThread);
+                    CloseHandle(pi.hProcess);
+                }
+            }
+            CloseThreadpoolTimer(timer);
+        }
+
+        void WatchFor(const std::wstring& path, DWORD ms)
+        {
+            auto* w = new Watch{ path };
+            PTP_TIMER timer = CreateThreadpoolTimer(CheckShown, w, nullptr);
+            if (!timer) { delete w; return; }
+            ULARGE_INTEGER due;
+            due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(ms) * 10000);
+            FILETIME ft{ due.LowPart, due.HighPart };
+            SetThreadpoolTimer(timer, &ft, 0, 0);
+        }
+    }
+
     void OpenPending()
     {
         AcquireSRWLockShared(&g_lock);
         const Cell c = g_pending;
         ReleaseSRWLockShared(&g_lock);
         if (c.path.empty()) return;
+        if (!g_shown) g_shown = CreateEventW(nullptr, TRUE, FALSE, kShownEvent);
+        if (g_shown) ResetEvent(g_shown);
 
         const RECT& r = c.rect;
         const std::wstring at = std::to_wstring(r.left) + L"," + std::to_wstring(r.top) + L"," +
@@ -239,7 +292,11 @@ namespace vanta::folders
             DWORD_PTR accepted = 0;
             if (SendMessageTimeoutW(popup, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
                                     SMTO_ABORTIFHUNG, 1000, &accepted) && accepted)
+            {
+                if (g_shown) WatchFor(c.path, 2500);
                 return;
+            }
+            Log(L"Folder popup: waiting popup didn't take the request; starting a new one");
         }
 
         const std::wstring exe = ExeDir() + L"Vanta.exe";
@@ -252,10 +309,12 @@ namespace vanta::folders
             AllowSetForegroundWindow(pi.dwProcessId);
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
+            if (g_shown) WatchFor(c.path, 8000);   // a cold start takes longer
         }
         else
         {
             Log(L"Folder popup: couldn't start Vanta.exe (%lu)", GetLastError());
+            if (g_shown) WatchFor(c.path, 0);
         }
     }
 }

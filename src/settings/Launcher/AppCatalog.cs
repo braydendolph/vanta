@@ -24,7 +24,7 @@ public static class AppCatalog
 
     // Icons already made in this process (it stays warm between popups), by path and pixel size.
     // Only touched on the UI thread.
-    private static readonly Dictionary<string, WriteableBitmap> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (WriteableBitmap Bitmap, bool Small)> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static string CacheKey(AppEntry e, int px) => px + "|" + e.ShellPath;
 
@@ -62,7 +62,11 @@ public static class AppCatalog
     private static void ApplyCached(List<AppEntry> entries, int px)
     {
         foreach (var e in entries)
-            if (e.Icon is null && IconCache.TryGetValue(CacheKey(e, px), out var bmp)) e.Icon = bmp;
+            if (e.Icon is null && IconCache.TryGetValue(CacheKey(e, px), out var c))
+            {
+                e.SmallIcon = c.Small;
+                e.Icon = c.Bitmap;
+            }
     }
 
     private static void Extract(DispatcherQueue ui, List<AppEntry> entries, int px, HashSet<string>? skip)
@@ -82,14 +86,50 @@ public static class AppCatalog
                 }
             }
             catch { }
-            if (icon is { } p)
+            if (icon is { } raw)
+            {
+                var (pixels, w, h, small) = Normalize(raw.Pixels, raw.Width, raw.Height);
                 ui.TryEnqueue(() =>
                 {
-                    var bmp = ToBitmap(p.Pixels, p.Width, p.Height);
-                    IconCache[key] = bmp;
+                    var bmp = ToBitmap(pixels, w, h);
+                    IconCache[key] = (bmp, small);
+                    e.SmallIcon = small;
                     e.Icon = bmp;
                 });
+            }
         }
+    }
+
+    /// <summary>
+    /// Windows hands back old, small icons centred in a big empty square, so they'd look tiny next
+    /// to modern ones. Crop to the visible part, so every icon fills its tile the same way; a very
+    /// small one is flagged so the tile can sit it on a plate instead of blowing it up.
+    /// </summary>
+    private static (byte[] Pixels, int Width, int Height, bool Small) Normalize(byte[] px, int w, int h)
+    {
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (px[(y * w + x) * 4 + 3] > 24)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+        if (maxX < 0) return (px, w, h, false);
+        int cw = maxX - minX + 1, ch = maxY - minY + 1;
+        int side = Math.Max(cw, ch);
+        if (side >= w * 0.86) return (px, w, h, false);   // already fills its square
+
+        // Square crop around the visible part, with a hair of padding.
+        side = Math.Min(w, side + Math.Max(2, side / 16));
+        int cx = (minX + maxX + 1) / 2, cy = (minY + maxY + 1) / 2;
+        int sx = Math.Clamp(cx - side / 2, 0, w - side), sy = Math.Clamp(cy - side / 2, 0, h - side);
+        var outPx = new byte[side * side * 4];
+        for (int y = 0; y < side; y++)
+            Buffer.BlockCopy(px, ((sy + y) * w + sx) * 4, outPx, y * side * 4, side * 4);
+        return (outPx, side, side, side <= w / 2);
     }
 
     private static void StartStaThread(Action work)

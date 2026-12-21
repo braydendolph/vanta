@@ -24,7 +24,6 @@ public sealed partial class FolderWindow : Window
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
     public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
 
-    private const double Margin = 34;        // room around the card for its shadow
     private const double Radius = 26;
     private const double PadX = 22, PadTop = 14, Header = 46, PadBottom = 14, DotsRow = 26;
     private const int IconPixels = 128;      // 2x the 64 px icons: crisp on any screen
@@ -55,8 +54,8 @@ public sealed partial class FolderWindow : Window
         _trim.Tick += (_, _) => PopupChrome.TrimMemory();
 
         Motion.RoundClip(Bubble, (float)Radius);
-        Motion.BuildShadow(Shadow, Radius, Margin);
         Motion.SetOpacityNow(Card, 0);
+        PopupChrome.Log("folder popup process ready (window region + still snapshot under the glass)");
     }
 
     /// <summary>Started ahead of time (--folder-warm): stay hidden until a folder is opened.</summary>
@@ -73,6 +72,7 @@ public sealed partial class FolderWindow : Window
         var path = bar < 0 ? text : text[..bar];
         var anchor = bar < 0 ? null : ParseRect(text[(bar + 1)..]);
         if (!Directory.Exists(path)) return false;
+        PopupChrome.Log("folder request: " + path);
         DispatcherQueue.TryEnqueue(() => Open(path, anchor));
         return true;
     }
@@ -101,28 +101,21 @@ public sealed partial class FolderWindow : Window
 
         double cardW = m.Columns * m.CellWidth + 2 * PadX;
         double cardH = PadTop + Header + rows * m.CellHeight + (paged ? DotsRow : 0) + PadBottom;
-        int w = (int)Math.Ceiling((cardW + 2 * Margin) * scale), h = (int)Math.Ceiling((cardH + 2 * Margin) * scale);
-        int mg = (int)Math.Round(Margin * scale);
+        int w = (int)Math.Ceiling(cardW * scale), h = (int)Math.Ceiling(cardH * scale);
 
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32((l + r) / 2, (t + b) / 2), DisplayAreaFallback.Nearest).WorkArea;
         int gap = (int)(6 * scale);
         int x = (l + r) / 2 - w / 2;
-        int y = b + gap - mg;                                              // card just below the icon
-        if (y + h - mg > area.Y + area.Height) y = t - gap - h + mg;       // no room: above it
-        x = Math.Clamp(x, area.X - mg + 8, Math.Max(area.X - mg + 8, area.X + area.Width - w + mg - 8));
-        y = Math.Clamp(y, area.Y - mg + 8, Math.Max(area.Y - mg + 8, area.Y + area.Height - h + mg - 8));
+        int y = b + gap;                                                   // card just below the icon
+        if (y + h > area.Y + area.Height) y = t - gap - h;                 // no room: above it
+        x = Math.Clamp(x, area.X + 8, Math.Max(area.X + 8, area.X + area.Width - w - 8));
+        y = Math.Clamp(y, area.Y + 8, Math.Max(area.Y + 8, area.Y + area.Height - h - 8));
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
+        _chrome.SetRoundRegion(w, h, (int)Math.Round(Radius * scale));
 
-        // The glass: a snapshot of what's behind, blurred and tinted.
-        Snapshot.Source = ScreenSnapshot.Capture(x, y, w, h);
-        Snapshot.Width = w / scale;
-        Snapshot.Height = h / scale;
-        Canvas_SetOffset(-Margin);
+        // The glass: a still image of what's behind, blurred and tinted by the card.
+        Snapshot.Source = ScreenSnapshot.Capture(x, y, w, h) ?? Snapshot.Source;
         ApplyLook();
-
-        Bubble.Width = cardW;
-        Bubble.Height = cardH;
-        Bubble.Margin = new Thickness(Margin);
 
         // The grid.
         var label = new SolidColorBrush(_light ? Windows.UI.Color.FromArgb(0xFF, 0x1D, 0x1D, 0x1F) : Windows.UI.Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
@@ -140,12 +133,7 @@ public sealed partial class FolderWindow : Window
         Motion.SetOpacityNow(Card, 0);
         _chrome.BringToFront();
         Motion.ScaleFade(Card, 0.92f, 1f, 0f, 1f, 200, from);
-    }
-
-    private void Canvas_SetOffset(double offset)
-    {
-        Microsoft.UI.Xaml.Controls.Canvas.SetLeft(Snapshot, offset);
-        Microsoft.UI.Xaml.Controls.Canvas.SetTop(Snapshot, offset);
+        PopupChrome.SignalFolderShown();
     }
 
     private void ApplyLook()
@@ -177,8 +165,7 @@ public sealed partial class FolderWindow : Window
             if (!_dismissing) return;   // reopened meanwhile
             _chrome.Hide();
             GridHost.Children.Clear();
-            _grid = null;
-            Snapshot.Source = null;
+            _grid = null;   // the snapshot stays: a stale one beats an empty frame on the next open
             _idle.Start();
             _trim.Start();
         });

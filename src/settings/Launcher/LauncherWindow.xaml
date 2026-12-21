@@ -7,9 +7,10 @@
     <Grid x:Name="Root" Background="Transparent" RequestedTheme="Dark"
           Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
 
-        <!-- The screen behind, blurred and dimmed: Launchpad's backdrop. -->
+        <!-- The screen behind (a still image, always fully shown so no frame can ever be empty),
+             then the blur and dim fading in over it: Launchpad's backdrop. -->
+        <Image x:Name="Snapshot" Stretch="Fill" IsHitTestVisible="False"/>
         <Grid x:Name="Backdrop" IsHitTestVisible="False">
-            <Image x:Name="Snapshot" Stretch="Fill"/>
             <Border x:Name="Dim"/>
         </Grid>
 
