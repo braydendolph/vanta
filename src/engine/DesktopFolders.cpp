@@ -1,259 +1,234 @@
 #include "DesktopFolders.h"
-#include <exdisp.h>
-#include <shlguid.h>
-#include <cstdlib>
-#include <memory>
+#include <ole2.h>
+#include <oleacc.h>
+#include <atomic>
+#include <cwctype>
+#pragma comment(lib, "oleacc")
 
 namespace vanta::folders
 {
     namespace
     {
-        constexpr UINT kMsgOpen = WM_APP + 1;
+        constexpr ULONGLONG kStaleMs = 2000;
+        constexpr ULONG_PTR kCopyDataTag = 0x564E5446;   // 'VNTF'
+        constexpr wchar_t kPopupClass[] = L"WinUIDesktopWin32WindowClass";
+        constexpr wchar_t kPopupTitle[] = L"Vanta folder";
 
-        // What lies under the first click of a possible double-click. Written by a
-        // thread-pool worker (the shell lookup crosses into Explorer and may take a few
-        // ms), read by the hook, which must never wait.
-        struct Probe
+        struct Cell
         {
-            DWORD seq = 0;
-            bool hit = false;
-            RECT rect{};             // folder icon cell, screen pixels
+            RECT rect{};             // icon + label, screen pixels
             std::wstring path;
         };
 
         SRWLOCK g_lock = SRWLOCK_INIT;
-        Probe g_probe;               // guarded by g_lock
-        Probe g_open;                // hook thread only
-        DWORD g_seq = 0;             // hook thread only
-        bool g_swallowUp = false;    // hook thread only
+        std::vector<Cell> g_cells;   // guarded by g_lock
+        Cell g_pending;              // guarded by g_lock
+        std::atomic<bool> g_enabled{ false };
+        std::atomic<bool> g_refreshing{ false };
+        std::atomic<ULONGLONG> g_builtAt{ 0 };
 
-        HANDLE g_thread = nullptr;
-        DWORD g_threadId = 0;
-        HHOOK g_hook = nullptr;
-
-        // The desktop's icon list (a visible SysListView32 under Progman / WorkerW) at a point.
-        HWND DesktopListAt(POINT pt)
+        std::wstring Lower(std::wstring s)
         {
-            HWND hit = WindowFromPoint(pt);
-            if (!hit || !IsWindowVisible(hit) || ClassNameOf(hit) != L"SysListView32") return nullptr;
-            const auto root = ClassNameOf(GetAncestor(hit, GA_ROOT));
-            return (root == L"Progman" || root == L"WorkerW") ? hit : nullptr;
+            for (auto& c : s) c = static_cast<wchar_t>(std::towlower(c));
+            return s;
         }
 
-        // The desktop's IFolderView, reached the documented way through IShellWindows.
-        HRESULT DesktopFolderView(IFolderView** out)
+        BOOL CALLBACK FindListInWorkerW(HWND hwnd, LPARAM lp)
         {
-            *out = nullptr;
-            IShellWindows* windows = nullptr;
-            HRESULT hr = CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows));
-            if (FAILED(hr)) return hr;
-
-            VARIANT loc{}, root{};
-            loc.vt = VT_I4;
-            loc.lVal = CSIDL_DESKTOP;
-            long hwnd = 0;
-            IDispatch* disp = nullptr;
-            hr = windows->FindWindowSW(&loc, &root, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &disp);
-            windows->Release();
-            if (hr != S_OK || !disp) return FAILED(hr) ? hr : E_FAIL;
-
-            IServiceProvider* sp = nullptr;
-            hr = disp->QueryInterface(IID_PPV_ARGS(&sp));
-            disp->Release();
-            if (FAILED(hr)) return hr;
-
-            IShellBrowser* browser = nullptr;
-            hr = sp->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser));
-            sp->Release();
-            if (FAILED(hr)) return hr;
-
-            IShellView* view = nullptr;
-            hr = browser->QueryActiveShellView(&view);
-            browser->Release();
-            if (FAILED(hr)) return hr;
-
-            hr = view->QueryInterface(IID_PPV_ARGS(out));
-            view->Release();
-            return hr;
-        }
-
-        // Finds the real folder (not a zip, not This PC / Recycle Bin) whose icon cell holds pt.
-        void HitTest(HWND list, POINT pt, Probe& result)
-        {
-            IFolderView* view = nullptr;
-            if (FAILED(DesktopFolderView(&view))) return;
-
-            IShellFolder* desktop = nullptr;
-            IEnumIDList* items = nullptr;
-            POINT spacing{};
-            if (SUCCEEDED(SHGetDesktopFolder(&desktop)) &&
-                SUCCEEDED(view->GetSpacing(&spacing)) &&
-                SUCCEEDED(view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&items))))
+            if (ClassNameOf(hwnd) != L"WorkerW") return TRUE;
+            if (HWND view = FindWindowExW(hwnd, nullptr, L"SHELLDLL_DefView", nullptr))
             {
-                POINT client = pt;
-                ScreenToClient(list, &client);
-                PITEMID_CHILD pidl = nullptr;
-                while (!result.hit && items->Next(1, &pidl, nullptr) == S_OK)
-                {
-                    SFGAOF attrs = SFGAO_FOLDER | SFGAO_FILESYSTEM | SFGAO_STREAM;
-                    PCUITEMID_CHILD one[] = { pidl };
-                    POINT pos{};
-                    if (SUCCEEDED(desktop->GetAttributesOf(1, one, &attrs)) &&
-                        (attrs & SFGAO_FOLDER) && (attrs & SFGAO_FILESYSTEM) && !(attrs & SFGAO_STREAM) &&
-                        SUCCEEDED(view->GetItemPosition(pidl, &pos)))
-                    {
-                        RECT cell{ pos.x, pos.y, pos.x + spacing.x, pos.y + spacing.y };
-                        PWSTR path = nullptr;
-                        if (PtInRect(&cell, client) &&
-                            SUCCEEDED(SHGetNameFromIDList(reinterpret_cast<PCIDLIST_ABSOLUTE>(pidl), SIGDN_FILESYSPATH, &path)))
-                        {
-                            const DWORD fa = GetFileAttributesW(path);
-                            if (fa != INVALID_FILE_ATTRIBUTES && (fa & FILE_ATTRIBUTE_DIRECTORY))
-                            {
-                                MapWindowPoints(list, nullptr, reinterpret_cast<POINT*>(&cell), 2);
-                                result.hit = true;
-                                result.rect = cell;
-                                result.path = path;
-                            }
-                            CoTaskMemFree(path);
-                        }
-                    }
-                    CoTaskMemFree(pidl);
-                }
+                *reinterpret_cast<HWND*>(lp) = FindWindowExW(view, nullptr, L"SysListView32", nullptr);
+                return FALSE;
             }
-            if (items) items->Release();
-            if (desktop) desktop->Release();
-            view->Release();
+            return TRUE;
         }
 
-        struct ProbeRequest { DWORD seq; POINT pt; HWND list; };
-
-        void CALLBACK RunProbe(PTP_CALLBACK_INSTANCE, void* ctx)
+        HWND DesktopList()
         {
-            std::unique_ptr<ProbeRequest> req(static_cast<ProbeRequest*>(ctx));
+            HWND list = nullptr;
+            if (HWND progman = FindWindowW(L"Progman", nullptr))
+                if (HWND view = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr))
+                    list = FindWindowExW(view, nullptr, L"SysListView32", nullptr);
+            if (!list) EnumWindows(FindListInWorkerW, reinterpret_cast<LPARAM>(&list));
+            return list;
+        }
+
+        // Display name -> folder path for the real folders on the desktop (yours and Public).
+        // A name shared with a file (e.g. a "Games" shortcut next to a "Games" folder, with
+        // extensions hidden) is dropped: we can't tell which icon is which by name.
+        struct Named { std::wstring key; std::wstring path; };
+
+        void ScanDesktop(const KNOWNFOLDERID& id, std::vector<Named>& folders, std::vector<std::wstring>& files)
+        {
+            PWSTR dir = nullptr;
+            if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &dir))) return;
+            const std::wstring base = dir;
+            CoTaskMemFree(dir);
+
+            WIN32_FIND_DATAW fd;
+            HANDLE h = FindFirstFileExW((base + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+            if (h == INVALID_HANDLE_VALUE) return;
+            do
+            {
+                if (fd.cFileName[0] == L'.' && (!fd.cFileName[1] || (fd.cFileName[1] == L'.' && !fd.cFileName[2]))) continue;
+                if (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+                const std::wstring path = base + L"\\" + fd.cFileName;
+                SHFILEINFOW sfi{};
+                std::wstring name = SHGetFileInfoW(path.c_str(), 0, &sfi, sizeof(sfi), SHGFI_DISPLAYNAME) ? sfi.szDisplayName : fd.cFileName;
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) folders.push_back({ Lower(name), path });
+                else files.push_back(Lower(name));
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+
+        // Reads every desktop icon's name and exact bounds through Active Accessibility (one
+        // pass, a couple of quick calls per icon) and keeps the ones that are folders.
+        void CALLBACK Refresh(PTP_CALLBACK_INSTANCE, void*)
+        {
             const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            Probe result;
-            result.seq = req->seq;
-            HitTest(req->list, req->pt, result);
+            std::vector<Cell> cells;
+
+            std::vector<Named> folders;
+            std::vector<std::wstring> files;
+            ScanDesktop(FOLDERID_Desktop, folders, files);
+            ScanDesktop(FOLDERID_PublicDesktop, folders, files);
+
+            HWND list = DesktopList();
+            IAccessible* acc = nullptr;
+            if (!folders.empty() && list && IsWindowVisible(list) &&
+                SUCCEEDED(AccessibleObjectFromWindow(list, static_cast<DWORD>(OBJID_CLIENT), IID_IAccessible, reinterpret_cast<void**>(&acc))) && acc)
+            {
+                long count = 0;
+                acc->get_accChildCount(&count);
+                for (long i = 1; i <= count && i <= 2000; i++)
+                {
+                    VARIANT child;
+                    VariantInit(&child);
+                    child.vt = VT_I4;
+                    child.lVal = i;
+                    BSTR name = nullptr;
+                    if (FAILED(acc->get_accName(child, &name)) || !name) continue;
+                    const std::wstring key = Lower(name);
+                    SysFreeString(name);
+
+                    const Named* match = nullptr;
+                    int matches = 0;
+                    for (const auto& f : folders) if (f.key == key) { match = &f; matches++; }
+                    bool clash = false;
+                    for (const auto& f : files) if (f == key) { clash = true; break; }
+                    if (matches != 1 || clash) continue;
+
+                    long x = 0, y = 0, w = 0, hgt = 0;
+                    if (SUCCEEDED(acc->accLocation(&x, &y, &w, &hgt, child)) && w > 0 && hgt > 0)
+                        cells.push_back({ RECT{ x, y, x + w, y + hgt }, match->path });
+                }
+                acc->Release();
+            }
             if (SUCCEEDED(init)) CoUninitialize();
 
             AcquireSRWLockExclusive(&g_lock);
-            if (result.seq >= g_probe.seq) g_probe = std::move(result);
+            g_cells.swap(cells);
             ReleaseSRWLockExclusive(&g_lock);
+            g_builtAt = GetTickCount64();
+            g_refreshing = false;
         }
 
-        LRESULT CALLBACK OnMouse(int code, WPARAM wp, LPARAM lp)
+        void QueueRefresh()
         {
-            static DWORD lastTime = 0;
-            static POINT lastPt{};
-            static DWORD lastSeq = 0;
-
-            if (code == HC_ACTION)
-            {
-                const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
-                if (wp == WM_LBUTTONUP && g_swallowUp)
-                {
-                    g_swallowUp = false;
-                    return 1;
-                }
-                if (wp == WM_LBUTTONDOWN)
-                {
-                    const bool quick = info->time - lastTime <= GetDoubleClickTime();
-                    const bool close = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
-                                      std::abs(info->pt.y - lastPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
-                    if (quick && close && lastSeq)
-                    {
-                        const DWORD seq = lastSeq;
-                        lastSeq = 0;
-                        lastTime = 0;
-                        bool hit = false;
-                        AcquireSRWLockShared(&g_lock);
-                        if (g_probe.seq == seq && g_probe.hit) { g_open = g_probe; hit = true; }
-                        ReleaseSRWLockShared(&g_lock);
-                        if (hit)
-                        {
-                            // Explorer sees one click (it selects the folder), never the second.
-                            g_swallowUp = true;
-                            PostThreadMessageW(GetCurrentThreadId(), kMsgOpen, 0, 0);
-                            return 1;
-                        }
-                    }
-                    else
-                    {
-                        lastTime = info->time;
-                        lastPt = info->pt;
-                        lastSeq = 0;
-                        if (HWND list = DesktopListAt(info->pt))
-                        {
-                            auto* req = new ProbeRequest{ ++g_seq, info->pt, list };
-                            if (TrySubmitThreadpoolCallback(RunProbe, req, nullptr)) lastSeq = req->seq;
-                            else delete req;
-                        }
-                    }
-                }
-            }
-            return CallNextHookEx(nullptr, code, wp, lp);
+            bool expected = false;
+            if (!g_refreshing.compare_exchange_strong(expected, true)) return;
+            if (!TrySubmitThreadpoolCallback(Refresh, nullptr, nullptr)) g_refreshing = false;
         }
 
-        void OpenPopup()
+        bool IsDesktopListAt(POINT pt)
         {
-            const std::wstring exe = ExeDir() + L"Vanta.exe";
-            const RECT& r = g_open.rect;
-            std::wstring cmd = L"\"" + exe + L"\" --folder \"" + g_open.path + L"\" --at " +
-                               std::to_wstring(r.left) + L"," + std::to_wstring(r.top) + L"," +
-                               std::to_wstring(r.right) + L"," + std::to_wstring(r.bottom);
-            STARTUPINFOW si{ sizeof(si) };
-            PROCESS_INFORMATION pi{};
-            const std::wstring dir = ExeDir();
-            if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi))
-            {
-                AllowSetForegroundWindow(pi.dwProcessId);
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-            }
-            else
-            {
-                Log(L"Folder popup: couldn't start Vanta.exe (%lu)", GetLastError());
-            }
-        }
-
-        DWORD WINAPI HookThread(void* ready)
-        {
-            MSG msg;
-            PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);   // create the queue
-            g_hook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, GetModuleHandleW(nullptr), 0);
-            SetEvent(static_cast<HANDLE>(ready));
-            if (!g_hook) return 1;
-            while (GetMessageW(&msg, nullptr, 0, 0) > 0)
-            {
-                if (msg.message == kMsgOpen) OpenPopup();
-            }
-            UnhookWindowsHookEx(g_hook);
-            g_hook = nullptr;
-            g_swallowUp = false;
-            return 0;
+            HWND hit = WindowFromPoint(pt);
+            if (!hit || ClassNameOf(hit) != L"SysListView32" || !IsWindowVisible(hit)) return false;
+            const auto root = ClassNameOf(GetAncestor(hit, GA_ROOT));
+            return root == L"Progman" || root == L"WorkerW";
         }
     }
 
-    void Apply(bool enabled)
+    void SetEnabled(bool on)
     {
-        if (enabled == (g_thread != nullptr)) return;
-        if (enabled)
+        if (g_enabled.exchange(on) == on) return;
+        if (on)
         {
-            HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            g_thread = CreateThread(nullptr, 64 * 1024, HookThread, ready, STACK_SIZE_PARAM_IS_A_RESERVATION, &g_threadId);
-            if (g_thread) WaitForSingleObject(ready, 2000);
-            CloseHandle(ready);
-            if (g_thread) Log(L"Folder grids on");
+            g_builtAt = 0;
+            QueueRefresh();
         }
         else
         {
-            PostThreadMessageW(g_threadId, WM_QUIT, 0, 0);
-            WaitForSingleObject(g_thread, 2000);
-            CloseHandle(g_thread);
-            g_thread = nullptr;
-            g_threadId = 0;
-            Log(L"Folder grids off");
+            AcquireSRWLockExclusive(&g_lock);
+            g_cells.clear();
+            ReleaseSRWLockExclusive(&g_lock);
+        }
+        Log(on ? L"Folder grids on" : L"Folder grids off");
+    }
+
+    bool Enabled() { return g_enabled; }
+
+    void NoteClick(POINT pt)
+    {
+        if (!g_enabled || GetTickCount64() - g_builtAt < kStaleMs) return;
+        if (IsDesktopListAt(pt)) QueueRefresh();
+    }
+
+    bool FolderAt(POINT pt)
+    {
+        if (!g_enabled || !IsDesktopListAt(pt)) return false;
+        bool hit = false;
+        AcquireSRWLockExclusive(&g_lock);
+        for (const auto& c : g_cells)
+        {
+            if (PtInRect(&c.rect, pt)) { g_pending = c; hit = true; break; }
+        }
+        ReleaseSRWLockExclusive(&g_lock);
+        return hit;
+    }
+
+    void OpenPending()
+    {
+        AcquireSRWLockShared(&g_lock);
+        const Cell c = g_pending;
+        ReleaseSRWLockShared(&g_lock);
+        if (c.path.empty()) return;
+
+        const RECT& r = c.rect;
+        const std::wstring at = std::to_wstring(r.left) + L"," + std::to_wstring(r.top) + L"," +
+                                std::to_wstring(r.right) + L"," + std::to_wstring(r.bottom);
+
+        // A popup process that is still around (hidden, waiting) takes the request directly:
+        // no new process, so it shows up almost at once.
+        if (HWND popup = FindWindowW(kPopupClass, kPopupTitle))
+        {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(popup, &pid);
+            AllowSetForegroundWindow(pid);
+            const std::wstring payload = c.path + L"|" + at;
+            COPYDATASTRUCT cds{ kCopyDataTag, static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t)),
+                                const_cast<wchar_t*>(payload.c_str()) };
+            DWORD_PTR accepted = 0;
+            if (SendMessageTimeoutW(popup, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+                                    SMTO_ABORTIFHUNG, 1000, &accepted) && accepted)
+                return;
+        }
+
+        const std::wstring exe = ExeDir() + L"Vanta.exe";
+        std::wstring cmd = L"\"" + exe + L"\" --folder \"" + c.path + L"\" --at " + at;
+        STARTUPINFOW si{ sizeof(si) };
+        PROCESS_INFORMATION pi{};
+        const std::wstring dir = ExeDir();
+        if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi))
+        {
+            AllowSetForegroundWindow(pi.dwProcessId);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        else
+        {
+            Log(L"Folder popup: couldn't start Vanta.exe (%lu)", GetLastError());
         }
     }
 }

@@ -25,7 +25,7 @@ public sealed partial class LauncherWindow : Window
     {
         InitializeComponent();
         _chrome = new PopupChrome(this, rounded: false);
-        _chrome.ClosingFromDeactivate += Toggle.MarkClosed;
+        _chrome.Deactivated += () => { Toggle.MarkClosed(); _chrome.Close(); };
         _chrome.SetAcrylic(Windows.UI.Color.FromArgb(255, 0x0A, 0x10, 0x18), 0.35f, 0.25f, thin: false);
 
         // Cover the work area of the screen the mouse is on.

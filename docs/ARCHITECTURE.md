@@ -61,7 +61,7 @@ A watcher thread waits on the engine's `Local\Vanta.Tap.Hold` mutex. When the mu
 ## Vanta Apps and folder popups
 
 - `Vanta.exe --launcher` opens **Vanta Apps**, a Launchpad-style overlay listing `shell:AppsFolder` (Start's All apps) plus desktop shortcuts, with search. It is its own short-lived process; a Start menu shortcut `Vanta Apps` (own icon and AppUserModelID, so it can be pinned) is kept in sync by the settings app.
-- **Folders as app grids:** the engine runs a separate thread with its own low-level mouse hook (`DesktopFolders.cpp`). The first click on the desktop icon list starts a thread-pool lookup of the folder under the cursor (`IShellWindows` → desktop `IFolderView` item positions). If the second click of a double-click lands on a real folder, the hook swallows it (Explorer only sees one click) and starts `Vanta.exe --folder "<path>" --at l,t,r,b`, a small acrylic popup next to the icon.
+- **Folders as app grids:** the engine's single low-level mouse hook (the same one Peek uses) handles it. On a first click on the desktop icons, if the cache is older than 2 s, a thread-pool job reads every icon's name and exact bounds (icon + label) through Active Accessibility and keeps the real folders. If the second click of a double-click lands inside a cached folder rect, the hook swallows it (plus a quick third click, so Explorer never sees a double-click) and posts to the main thread. The main thread hands the request to a waiting popup process by `WM_COPYDATA`, or starts `Vanta.exe --folder "<path>" --at l,t,r,b`. A popup hides when dismissed and exits after 30 s idle.
 
 ## Config file
 

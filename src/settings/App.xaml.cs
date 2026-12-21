@@ -36,9 +36,15 @@ public partial class App : Application
         // Vanta.exe --folder "<path>" [--at l,t,r,b]: a desktop folder as an icon grid (started by the engine).
         if (Value(cmd, "--folder") is { } folder && System.IO.Directory.Exists(folder))
         {
-            var win = new FolderWindow(folder, ParseRect(Value(cmd, "--at")));
+            var at = Value(cmd, "--at");
+            if (FolderWindow.TryHandOff(folder, at))   // a popup process is already waiting
+            {
+                Exit();
+                return;
+            }
+            var win = new FolderWindow();
             _popup = win;
-            win.Show();
+            win.Open(folder, FolderWindow.ParseRect(at));
             return;
         }
 
@@ -91,17 +97,6 @@ public partial class App : Application
         for (int i = 1; i < args.Length - 1; i++)
             if (args[i].Equals(flag, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
         return null;
-    }
-
-    private static int[]? ParseRect(string? text)
-    {
-        if (text is null) return null;
-        var parts = text.Split(',');
-        if (parts.Length != 4) return null;
-        var r = new int[4];
-        for (int i = 0; i < 4; i++)
-            if (!int.TryParse(parts[i], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out r[i])) return null;
-        return r;
     }
 
     private static void SetCurrentProcessExplicitAppUserModelIDSafe(string id)

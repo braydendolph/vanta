@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using System.Threading;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -68,7 +69,13 @@ public static class AppCatalog
 
     public static List<AppEntry> AllApps()
     {
-        var byName = new Dictionary<string, AppEntry>(StringComparer.CurrentCultureIgnoreCase);
+        // Entries are told apart by what they open, not by name: two different apps may share
+        // a name, and a desktop shortcut to an app Start already lists is the same app.
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<AppEntry>();
+        // Start entries known only by an app ID (not a path); a desktop shortcut with the same
+        // name is then most likely the same app.
+        var idOnlyNames = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
 
         // 1. shell:AppsFolder is exactly Start's "All apps": Store apps and classic apps alike.
         var folder = ItemFromPath("shell:AppsFolder");
@@ -86,7 +93,9 @@ public static class AppCatalog
                     var id = DisplayName(item, SIGDN.PARENTRELATIVEPARSING);
                     Marshal.ReleaseComObject(item);
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(id) || IsClutter(name, id)) continue;
-                    byName.TryAdd(name, new AppEntry(name, id, viaAppsFolder: true));
+                    var path = ExpandKnownFolder(id);
+                    if (path is null) idOnlyNames.Add(name);
+                    if (keys.Add(KeyForPath(path) ?? "id:" + id)) list.Add(new AppEntry(name, id, viaAppsFolder: true));
                 }
                 Marshal.ReleaseComObject(en);
             }
@@ -103,12 +112,72 @@ public static class AppCatalog
                 if (!HiddenExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) &&
                     !ext.Equals(".exe", StringComparison.OrdinalIgnoreCase)) continue;
                 var name = Path.GetFileNameWithoutExtension(file);
-                byName.TryAdd(name, new AppEntry(name, file, viaAppsFolder: false));
+                var key = KeyForPath(file) ?? file;
+                if (keys.Contains(key) || (idOnlyNames.Contains(name) && KeyIsAppId(file))) continue;
+                keys.Add(key);
+                list.Add(new AppEntry(name, file, viaAppsFolder: false));
             }
         }
 
-        return byName.Values.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return list.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
+
+    // "{known-folder-guid}\rest" (how Start names classic apps) -> a real path; null for app IDs.
+    private static string? ExpandKnownFolder(string id)
+    {
+        if (id.Length > 39 && id[0] == '{' && id[37] == '}' && id[38] == '\\' && Guid.TryParse(id[1..37], out var g))
+        {
+            if (SHGetKnownFolderPath(ref g, 0, IntPtr.Zero, out var p) != 0) return null;
+            try { return Path.Combine(Marshal.PtrToStringUni(p) ?? "", id[39..]); }
+            finally { Marshal.FreeCoTaskMem(p); }
+        }
+        return id.Length > 2 && id[1] == ':' ? id : null;
+    }
+
+    /// <summary>What a path really opens: a shortcut's target and arguments, a web shortcut's URL, or the file itself.</summary>
+    private static string? KeyForPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var ext = Path.GetExtension(path);
+        try
+        {
+            if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var (target, args) = ReadLink(path);
+                return string.IsNullOrEmpty(target) ? null : "file:" + Path.GetFullPath(target) + " " + args.Trim();
+            }
+            if (ext.Equals(".url", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var line in File.ReadLines(path))
+                    if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) return "url:" + line[4..].Trim();
+                return null;
+            }
+        }
+        catch { return null; }
+        return "file:" + path + " ";
+    }
+
+    // A .lnk with no file target points at an app ID or another shell item (e.g. a Store app).
+    private static bool KeyIsAppId(string file) =>
+        Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase) && KeyForPath(file) is null;
+
+    private static (string Target, string Args) ReadLink(string path)
+    {
+        var sl = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)sl).Load(path, 0);
+            var target = new StringBuilder(1024);
+            sl.GetPath(target, target.Capacity, IntPtr.Zero, 0);
+            var args = new StringBuilder(2048);
+            sl.GetArguments(args, args.Capacity);
+            return (Environment.ExpandEnvironmentVariables(target.ToString()), args.ToString());
+        }
+        finally { Marshal.ReleaseComObject(sl); }
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
 
     // Start's folder entries also list uninstallers, readmes and help links. Leave those out.
     private static bool IsClutter(string name, string id)
