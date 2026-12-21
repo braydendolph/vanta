@@ -17,9 +17,11 @@
     <!-- Unpackaged, portable: everything ships in one folder, nothing to install first. -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Needed so an unpackaged app still gets its resources (Vanta.pri) built and published. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <SelfContained>true</SelfContained>
 
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Vanta</Product>
     <Company>Brayden Dolph</Company>
     <Description>Vanta settings</Description>

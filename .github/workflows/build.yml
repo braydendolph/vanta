@@ -49,6 +49,13 @@ jobs:
       - name: Assemble portable folder
         shell: pwsh
         run: |
+          # The XAML layouts live in Vanta.pri (plus .xbf files); without them the window can't open.
+          Get-ChildItem src/settings/bin -Recurse -Include *.pri, *.xbf | Where-Object { $_.FullName -notmatch '\\publish\\' } | ForEach-Object {
+            $rel = $_.FullName.Substring($_.FullName.IndexOf('win-x64') + 8)
+            $dest = Join-Path dist/Vanta $rel
+            if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null; Copy-Item $_.FullName $dest }
+          }
+          if (-not (Test-Path dist/Vanta/Vanta.pri)) { throw "Vanta.pri is missing from the build output" }
           Copy-Item build/Release/VantaEngine.exe dist/Vanta/
           Copy-Item build/Release/Vanta.Tap.dll dist/Vanta/
           Copy-Item README.md, LICENSE dist/Vanta/
