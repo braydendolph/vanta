@@ -154,6 +154,28 @@ namespace vanta
         }
     }
 
+    // Glass/Blur: on recent Windows 11 builds the acrylic accent alone may not blur the XAML
+    // taskbar, so also ask DWM for the system "transient window" backdrop (the acrylic used by
+    // menus). The hook keeps the XAML fill transparent so it shows through. The accent stays as
+    // a fallback for builds where the backdrop attribute does nothing. Everything else gets
+    // DWMSBT_AUTO (0), Windows' default, so nothing is left behind on release.
+    static void SetSystemBackdrop(HWND hwnd, bool on)
+    {
+        if (WindowsBuild() < 22621) return;   // DWMWA_SYSTEMBACKDROP_TYPE arrived in 22H2
+        const int value = on ? 3 /* DWMSBT_TRANSIENTWINDOW */ : 0 /* DWMSBT_AUTO */;
+        HRESULT hr = DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &value, sizeof(value));
+        static int logged = 0;
+        static int lastValue = -1;
+        static HRESULT lastHr = S_OK;
+        if (logged < 20 && (value != lastValue || hr != lastHr))
+        {
+            ++logged;
+            lastValue = value;
+            lastHr = hr;
+            Log(L"system backdrop hwnd=%p type=%d hr=0x%08X", hwnd, value, static_cast<unsigned>(hr));
+        }
+    }
+
     void ApplyAccent(HWND hwnd, const Look& look)
     {
         auto fn = Swca();
@@ -191,6 +213,7 @@ namespace vanta
 
         CompositionData data{ 19, &policy, sizeof(policy) };
         BOOL ok = fn(hwnd, &data);
+        SetSystemBackdrop(hwnd, look.mode == LookMode::Glass || look.mode == LookMode::Blur);
         static int logged = 0;
         if (logged < 20)
         {

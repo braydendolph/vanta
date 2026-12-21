@@ -1,5 +1,7 @@
 #include "DesktopIcons.h"
-#include <commctrl.h>
+#include <ole2.h>
+#include <oleacc.h>
+#pragma comment(lib, "oleacc")
 
 namespace vanta::desktop
 {
@@ -71,28 +73,25 @@ namespace vanta::desktop
         HWND hit = WindowFromPoint(pt);
         if (hit != list) return IsDesktopWindowAt(pt);   // e.g. the view around the list
 
-        // LVM_HITTEST across processes: the LVHITTESTINFO has to live in Explorer's memory.
-        // Explorer runs as the same user, so this needs no extra rights. If anything fails we
-        // say "not empty", so a double-click on an icon never hides the desktop by mistake.
-        DWORD pid = 0;
-        GetWindowThreadProcessId(list, &pid);
-        HANDLE proc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, FALSE, pid);
-        if (!proc) return false;
+        // Ask the list through Active Accessibility (the same thing screen readers use): it
+        // reports a list item when an icon is under the point, or the list itself for empty
+        // space. Nothing is written into Explorer's memory. If anything fails we say "not
+        // empty", so a double-click on an icon never hides the desktop by mistake.
         bool empty = false;
-        LVHITTESTINFO info{};
-        info.pt = pt;
-        ScreenToClient(list, &info.pt);
-        if (void* remote = VirtualAllocEx(proc, nullptr, sizeof(info), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))
+        IAccessible* acc = nullptr;
+        VARIANT child;
+        VariantInit(&child);
+        if (SUCCEEDED(AccessibleObjectFromPoint(pt, &acc, &child)) && acc)
         {
-            DWORD_PTR index = static_cast<DWORD_PTR>(-1);
-            if (WriteProcessMemory(proc, remote, &info, sizeof(info), nullptr) &&
-                SendMessageTimeoutW(list, LVM_HITTEST, 0, reinterpret_cast<LPARAM>(remote), SMTO_ABORTIFHUNG, 300, &index))
-            {
-                empty = static_cast<int>(index) < 0;
-            }
-            VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
+            VARIANT role;
+            VariantInit(&role);
+            if (SUCCEEDED(acc->get_accRole(child, &role)) && role.vt == VT_I4)
+                empty = role.lVal != ROLE_SYSTEM_LISTITEM && role.lVal != ROLE_SYSTEM_OUTLINEITEM &&
+                        role.lVal != ROLE_SYSTEM_TEXT;   // TEXT: an icon's label
+            VariantClear(&role);
+            acc->Release();
         }
-        CloseHandle(proc);
+        VariantClear(&child);
         return empty;
     }
 }

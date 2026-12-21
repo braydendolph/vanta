@@ -34,7 +34,9 @@
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -232,23 +234,48 @@ namespace
                 reapply = true;
             }
         }
-        // Guard against a tug-of-war with Explorer: at most 10 repaints per second.
+        if (!reapply) return;
+        winrt::Windows::System::DispatcherQueue dq{ nullptr };
+        {
+            std::lock_guard lock(g_lock);
+            dq = g_dispatcher;
+        }
+
+        // Guard against a tug-of-war with Explorer: at most 10 repaints per second. Changes
+        // dropped by the limit are not lost: one trailing repaint runs when the window ends.
         static ULONGLONG windowStart = 0;
         static int inWindow = 0;
+        // Leaked on purpose: no WinRT release from a static destructor while Explorer exits.
+        static auto& trailing = *new winrt::Windows::System::DispatcherQueueTimer{ nullptr };
         const ULONGLONG now = GetTickCount64();
         if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
-        if (reapply && ++inWindow <= 10)
+        if (++inWindow > 10)
         {
-            static std::atomic<int> logged{ 0 };
-            if (++logged <= 10) TapLog(L"Explorer replaced the taskbar background; painting it again");
-            // Not from inside Explorer's own property change: queue it on the UI thread.
-            winrt::Windows::System::DispatcherQueue dq{ nullptr };
+            try
             {
-                std::lock_guard lock(g_lock);
-                dq = g_dispatcher;
+                if (dq && dq.HasThreadAccess())
+                {
+                    if (!trailing)
+                    {
+                        trailing = dq.CreateTimer();
+                        trailing.IsRepeating(false);
+                        trailing.Tick([](auto&&, auto&&) { ApplyAll(); });
+                    }
+                    if (!trailing.IsRunning())
+                    {
+                        trailing.Interval(std::chrono::milliseconds(static_cast<int64_t>(1000 - (std::min)(now - windowStart, 1000ULL)) + 50));
+                        trailing.Start();
+                    }
+                }
             }
-            if (!dq || !dq.TryEnqueue([] { ApplyAll(); })) ApplyAll();
+            catch (...) {}
+            return;
         }
+
+        static std::atomic<int> logged{ 0 };
+        if (++logged <= 10) TapLog(L"Explorer replaced the taskbar background; painting it again");
+        // Not from inside Explorer's own property change: queue it on the UI thread.
+        if (!dq || !dq.TryEnqueue([] { ApplyAll(); })) ApplyAll();
     }
 
     // Runs on Explorer's UI thread.
@@ -456,6 +483,8 @@ namespace
                 Fill f;
                 f.shape = winrt::make_weak(shape);
                 f.original = shape.Fill();
+                // Intentionally never unregistered: the callback holds no reference to the shape,
+                // checks g_active itself, and this DLL stays loaded for the life of Explorer.
                 try { shape.RegisterPropertyChangedCallback(Shape::FillProperty(), &OnFillChanged); }
                 catch (...) {}
                 if (auto frameObj = FromHandle(frameHandle))

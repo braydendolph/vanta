@@ -123,13 +123,30 @@ namespace
         return CallNextHookEx(nullptr, code, wp, lp);
     }
 
-    DWORD WINAPI MouseThread(void*)
+    // One long-lived thread owns the hook; the main thread only asks it to install or remove
+    // it. There is never more than one hook, and no message can be lost: the thread creates its
+    // queue before it signals that it is ready.
+    constexpr UINT kMsgHookOn = WM_APP + 10;
+    constexpr UINT kMsgHookOff = WM_APP + 11;
+
+    DWORD WINAPI MouseThread(void* ready)
     {
-        HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, g_inst, 0);
-        if (!hook) Log(L"peek: mouse hook failed: %lu", GetLastError());
         MSG msg;
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);   // make sure the queue exists
+        SetEvent(static_cast<HANDLE>(ready));
+        HHOOK hook = nullptr;
         while (GetMessageW(&msg, nullptr, 0, 0) > 0)
         {
+            if (msg.message == kMsgHookOn && !hook)
+            {
+                hook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, g_inst, 0);
+                if (!hook) Log(L"peek: mouse hook failed: %lu", GetLastError());
+            }
+            else if (msg.message == kMsgHookOff && hook)
+            {
+                UnhookWindowsHookEx(hook);
+                hook = nullptr;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -137,21 +154,23 @@ namespace
         return 0;
     }
 
-    void StopMouseHook()
+    void SetMouseHook(bool on)
     {
-        if (!g_mouseThread) return;
-        PostThreadMessageW(g_mouseThreadId, WM_QUIT, 0, 0);
-        WaitForSingleObject(g_mouseThread, 2000);
-        CloseHandle(g_mouseThread);
-        g_mouseThread = nullptr;
-        g_mouseThreadId = 0;
+        if (!g_mouseThread)
+        {
+            if (!on) return;
+            HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (!ready) return;
+            g_mouseThread = CreateThread(nullptr, 64 * 1024, MouseThread, ready, STACK_SIZE_PARAM_IS_A_RESERVATION, &g_mouseThreadId);
+            if (g_mouseThread) WaitForSingleObject(ready, 2000);
+            CloseHandle(ready);
+            if (!g_mouseThread) return;
+        }
+        PostThreadMessageW(g_mouseThreadId, on ? kMsgHookOn : kMsgHookOff, 0, 0);
     }
 
-    void StartMouseHook()
-    {
-        StopMouseHook();
-        g_mouseThread = CreateThread(nullptr, 64 * 1024, MouseThread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, &g_mouseThreadId);
-    }
+    void StopMouseHook() { SetMouseHook(false); }
+    void StartMouseHook() { SetMouseHook(true); }
 
     void StopPeek()
     {
