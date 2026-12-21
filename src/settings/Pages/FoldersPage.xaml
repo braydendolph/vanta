@@ -42,7 +42,7 @@
                         <StackPanel Spacing="10">
                             <!-- glass tile with four app colours -->
                             <Border Width="44" Height="44" CornerRadius="12" Padding="7" HorizontalAlignment="Center"
-                                    Background="#33FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1">
+                                    Background="#26808080" BorderBrush="#4D808080" BorderThickness="1">
                                 <Grid ColumnSpacing="4" RowSpacing="4">
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
