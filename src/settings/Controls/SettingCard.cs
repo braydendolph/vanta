@@ -1,3 +1,4 @@
+using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -26,11 +27,31 @@ public sealed class SettingCard : ContentControl
     /// not only on the small switch itself (a click that drifted a few pixels on the switch
     /// counted as a drag and did nothing).
     /// </summary>
+    private long _lastToggled;
+
+    protected override void OnContentChanged(object oldContent, object newContent)
+    {
+        base.OnContentChanged(oldContent, newContent);
+        if (oldContent is ToggleSwitch o) o.Toggled -= OnSwitchToggled;
+        if (newContent is ToggleSwitch n) n.Toggled += OnSwitchToggled;
+    }
+
+    private void OnSwitchToggled(object sender, RoutedEventArgs e) => _lastToggled = Environment.TickCount64;
+
     protected override void OnTapped(TappedRoutedEventArgs e)
     {
         base.OnTapped(e);
         if (e.Handled || Content is not ToggleSwitch toggle || !toggle.IsEnabled || !IsEnabled) return;
         if (IsInside(e.OriginalSource as DependencyObject, toggle)) return; // the switch handles its own clicks
+        // The switch's hit area is wider than what it draws, and it flips itself on release, which
+        // comes before this tap: if it just toggled, or the tap is on/near it, leave it alone.
+        if (Environment.TickCount64 - _lastToggled < 400) return;
+        try
+        {
+            var p = e.GetPosition(toggle);
+            if (p.X >= -12 && p.Y >= -12 && p.X <= toggle.ActualWidth + 12 && p.Y <= toggle.ActualHeight + 12) return;
+        }
+        catch { }
         toggle.IsOn = !toggle.IsOn;
         e.Handled = true;
     }

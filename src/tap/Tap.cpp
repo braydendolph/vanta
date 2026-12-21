@@ -344,6 +344,7 @@ namespace
         double current = 1.0;
         winrt::weak_ref<wux::UIElement> target;                // element we scale
         wux::Media::ScaleTransform scale{ nullptr };
+        wux::Media::Transform applied{ nullptr };               // what we set: scale, or group(original, scale)
         wux::Media::Transform originalTransform{ nullptr };
         winrt::Windows::Foundation::Point originalOrigin{};
         wux::Media::Animation::Storyboard story{ nullptr };      // one per button, retargeted
@@ -396,36 +397,44 @@ namespace
     bool EnsureTransform(DockButton& b, const wux::FrameworkElement& button)
     {
         if (auto t = b.target.get())
-            if (b.scale && t.RenderTransform() == b.scale) return true;
+            if (b.applied && t.RenderTransform() == b.applied) return true;
 
         // The old target is gone (template re-applied) or not set up yet.
         if (g_dockDumps.fetch_add(1) < 1) DumpTree(button, 0, 7);
 
         wux::UIElement target{ nullptr };
         auto icon = FindNamed(button, L"Icon", 8);
-        if (!icon) TapLog(L"dock: no \"Icon\" element in this button, scaling the button's content");
-        // Don't fight a transform Explorer put there itself: walk up to an element without one.
-        for (wux::DependencyObject node = icon ? wux::DependencyObject(icon) : nullptr; node;
-             node = wux::Media::VisualTreeHelper::GetParent(node))
-        {
-            auto el = node.try_as<wux::UIElement>();
-            if (el && !el.RenderTransform()) { target = el; break; }
-            if (node == button) break;
-        }
+        if (icon) target = icon.try_as<wux::UIElement>();
         if (!target)
         {
-            const int n = wux::Media::VisualTreeHelper::GetChildrenCount(button);
-            if (n > 0)
-                if (auto el = wux::Media::VisualTreeHelper::GetChild(button, 0).try_as<wux::UIElement>())
-                    if (!el.RenderTransform()) target = el;
+            TapLog(L"dock: no \"Icon\" element in this button, scaling the button's content");
+            if (wux::Media::VisualTreeHelper::GetChildrenCount(button) > 0)
+                target = wux::Media::VisualTreeHelper::GetChild(button, 0).try_as<wux::UIElement>();
         }
-        if (!target) { TapLog(L"dock: every element in the button already has a transform, skipping it"); return false; }
+        if (!target) return false;
 
+        // Explorer already puts its own transform on the icon (build 26300), so we never replace
+        // it: ours goes after it in a TransformGroup. We scale around the icon's bottom centre via
+        // CenterX/CenterY (adjusted for whatever RenderTransformOrigin Explorer set) and leave the
+        // origin alone, so Explorer's own transform keeps behaving exactly as before.
         b.scale = wux::Media::ScaleTransform();
         b.originalTransform = target.RenderTransform();
         b.originalOrigin = target.RenderTransformOrigin();
-        target.RenderTransformOrigin({ 0.5f, 1.0f });   // bottom-centre: grow up out of the bar
-        target.RenderTransform(b.scale);
+        if (auto fe = target.try_as<wux::FrameworkElement>())
+        {
+            const double w = fe.ActualWidth(), h = fe.ActualHeight();
+            b.scale.CenterX(w / 2 - b.originalOrigin.X * w);
+            b.scale.CenterY(h - b.originalOrigin.Y * h);
+        }
+        if (b.originalTransform)
+        {
+            wux::Media::TransformGroup group;
+            group.Children().Append(b.originalTransform);
+            group.Children().Append(b.scale);
+            b.applied = group;
+        }
+        else b.applied = b.scale;
+        target.RenderTransform(b.applied);
         b.target = winrt::make_weak(target);
         b.current = 1.0;
         b.story = nullptr;
@@ -652,8 +661,10 @@ namespace
         {
             try
             {
-                if (t.RenderTransform() == b.scale)
+                if (t.RenderTransform() == b.applied)
                 {
+                    // Take Explorer's transform out of our group before handing it back.
+                    if (auto g = b.applied.try_as<wux::Media::TransformGroup>()) g.Children().Clear();
                     t.RenderTransform(b.originalTransform);
                     t.RenderTransformOrigin(b.originalOrigin);
                 }
@@ -662,6 +673,7 @@ namespace
         }
         b.target = nullptr;
         b.scale = nullptr;
+        b.applied = nullptr;
         b.originalTransform = nullptr;
         b.current = 1.0;
         try { ShowHighlight(b); } catch (...) {}
