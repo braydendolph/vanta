@@ -30,6 +30,9 @@
 #include <vector>
 
 #include "TapShared.h"
+#include <cstdarg>
+#include <cstdio>
+#include <shlobj.h>
 
 #pragma comment(lib, "windowsapp")
 
@@ -38,6 +41,33 @@ namespace
     using winrt::Windows::UI::Xaml::UIElement;
 
     std::atomic<ULONG> g_objects{ 0 };
+
+    // Diagnostic log: %LOCALAPPDATA%\Vanta\tap.log (capped).
+    void TapLog(const wchar_t* fmt, ...)
+    {
+        static std::atomic<int> lines{ 0 };
+        if (++lines > 300) return;
+        wchar_t msg[512];
+        va_list args;
+        va_start(args, fmt);
+        _vsnwprintf_s(msg, _TRUNCATE, fmt, args);
+        va_end(args);
+        PWSTR local = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return;
+        std::wstring path = std::wstring(local) + L"\\Vanta\\tap.log";
+        CoTaskMemFree(local);
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t line[600];
+        swprintf_s(line, L"%02d:%02d:%02d.%03d  %s\r\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, msg);
+        HANDLE f = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return;
+        char utf8[1200];
+        int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, utf8, sizeof(utf8), nullptr, nullptr);
+        DWORD written = 0;
+        if (n > 1) WriteFile(f, utf8, n - 1, &written, nullptr);
+        CloseHandle(f);
+    }
 
     // --- shared state (touched from the UI thread, plus the watcher thread via the dispatcher) ---
     std::mutex g_lock;
@@ -88,6 +118,7 @@ namespace
                 if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED) ReleaseMutex(hold);
                 CloseHandle(hold);
             }
+            TapLog(L"engine released the hold: restoring the taskbar background");
             PostHidden(false);
 
             // Sleep until the engine comes back and asks us to hide again.
@@ -131,9 +162,10 @@ namespace
                 try
                 {
                     auto service = keep->m_diag.as<IVisualTreeService3>();
-                    service->AdviseVisualTreeChange(keep.get());
+                    HRESULT hr = service->AdviseVisualTreeChange(keep.get());
+                    TapLog(L"AdviseVisualTreeChange = 0x%08X", static_cast<unsigned>(hr));
                 }
-                catch (...) {}
+                catch (...) { TapLog(L"AdviseVisualTreeChange threw 0x%08X", static_cast<unsigned>(winrt::to_hresult())); }
                 return 0;
             }, self.detach(), 0, nullptr);
             if (t) CloseHandle(t);
@@ -152,6 +184,16 @@ namespace
                 if (mutation == Add)
                 {
                     m_nodes[element.Handle] = Node{ relation.Parent, type };
+
+                    // Note distinct taskbar/background elements so we can see this build's layout.
+                    if (m_seen < 120 && (type.find(L"Taskbar") != std::wstring::npos || name.find(L"Background") != std::wstring::npos ||
+                                         name.find(L"Fill") != std::wstring::npos || name.find(L"Stroke") != std::wstring::npos))
+                    {
+                        ++m_seen;
+                        auto parent = m_nodes.find(relation.Parent);
+                        TapLog(L"el type=%s name=%s parent=%s", type.c_str(), name.c_str(),
+                               parent != m_nodes.end() ? parent->second.type.c_str() : L"?");
+                    }
 
                     if ((name == L"BackgroundFill" || name == L"BackgroundStroke") && UnderTaskbarBackground(relation.Parent))
                         Track(element.Handle);
@@ -195,7 +237,8 @@ namespace
             if (FAILED(m_diag->GetIInspectableFromHandle(handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(obj)))))
                 return;
             auto el = obj.try_as<UIElement>();
-            if (!el) return;
+            if (!el) { TapLog(L"Track: not a UIElement"); return; }
+            TapLog(L"Track: hiding a taskbar background element");
 
             bool hidden;
             {
@@ -209,6 +252,7 @@ namespace
 
         winrt::com_ptr<IXamlDiagnostics> m_diag;
         std::unordered_map<InstanceHandle, Node> m_nodes;
+        int m_seen = 0;
     };
 
     // The object Windows creates inside Explorer. It is handed the diagnostics site.
@@ -226,6 +270,7 @@ namespace
                 if (!site) return S_OK;
 
                 m_site.copy_from(site);
+                TapLog(L"SetSite called in explorer pid %lu", GetCurrentProcessId());
                 auto diag = m_site.as<IXamlDiagnostics>();
 
                 StartWatcher();

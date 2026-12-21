@@ -24,7 +24,18 @@ namespace vanta::tap
     {
         if (WindowsBuild() < 22621) return false;
         HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
-        return tray && FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+        HWND bridge = tray ? FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr) : nullptr;
+        static bool logged = false;
+        if (!logged)
+        {
+            logged = true;
+            Log(L"tap::Needed build=%lu tray=%p bridge=%p", WindowsBuild(), tray, bridge);
+            if (tray)
+                for (HWND c = GetWindow(tray, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT))
+                    Log(L"  tray child: %s", ClassNameOf(c).c_str());
+        }
+        // Every Windows 11 build from 22621 on uses the XAML taskbar.
+        return tray != nullptr;
     }
 
     void Hold()
@@ -57,6 +68,7 @@ namespace vanta::tap
 
         if (TapAlreadyLoaded())
         {
+            Log(L"tap::Attach: already loaded, asking it to hide again");
             if (HANDLE rehide = OpenEventW(EVENT_MODIFY_STATE, FALSE, kTapRehide))
             {
                 SetEvent(rehide);
@@ -75,13 +87,15 @@ namespace vanta::tap
         if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
 
         static HMODULE xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!xaml) return HRESULT_FROM_WIN32(GetLastError());
+        if (!xaml) { Log(L"tap::Attach: Windows.UI.Xaml.dll failed to load (%lu)", GetLastError()); return HRESULT_FROM_WIN32(GetLastError()); }
         auto init = reinterpret_cast<InitializeXamlDiagnosticsExFn>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
-        if (!init) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+        if (!init) { Log(L"tap::Attach: InitializeXamlDiagnosticsEx not found"); return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND); }
 
         // Each connection needs its own endpoint name.
         wchar_t endpoint[64];
         swprintf_s(endpoint, L"VantaDiagConnection%lu", GetTickCount());
-        return init(endpoint, pid, nullptr, dll.c_str(), CLSID_VantaTap, nullptr);
+        HRESULT hr = init(endpoint, pid, nullptr, dll.c_str(), CLSID_VantaTap, nullptr);
+        Log(L"tap::Attach InitializeXamlDiagnosticsEx(pid=%lu, %s) = 0x%08X", pid, dll.c_str(), static_cast<unsigned>(hr));
+        return hr;
     }
 }

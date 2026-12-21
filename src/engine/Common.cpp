@@ -1,5 +1,7 @@
 #include "Common.h"
 #include <cwctype>
+#include <cstdarg>
+#include <cstdio>
 
 namespace vanta
 {
@@ -55,5 +57,54 @@ namespace vanta
         wchar_t buf[128]{};
         GetClassNameW(hwnd, buf, 128);
         return buf;
+    }
+}
+
+namespace vanta
+{
+    namespace
+    {
+        std::wstring LogPath()
+        {
+            std::wstring path;
+            PWSTR local = nullptr;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
+            {
+                path = std::wstring(local) + L"\\Vanta";
+                CreateDirectoryW(path.c_str(), nullptr);
+                path += L"\\engine.log";
+                CoTaskMemFree(local);
+            }
+            return path;
+        }
+    }
+
+    void ResetLog()
+    {
+        DeleteFileW(LogPath().c_str());
+    }
+
+    void Log(const wchar_t* fmt, ...)
+    {
+        static int lines = 0;
+        if (++lines > 400) return;   // never let the log grow
+        wchar_t msg[512];
+        va_list args;
+        va_start(args, fmt);
+        _vsnwprintf_s(msg, _TRUNCATE, fmt, args);
+        va_end(args);
+
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t line[600];
+        swprintf_s(line, L"%02d:%02d:%02d.%03d  %s\r\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, msg);
+
+        HANDLE f = CreateFileW(LogPath().c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return;
+        char utf8[1200];
+        int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, utf8, sizeof(utf8), nullptr, nullptr);
+        DWORD written = 0;
+        if (n > 1) WriteFile(f, utf8, n - 1, &written, nullptr);
+        CloseHandle(f);
     }
 }

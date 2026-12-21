@@ -21,7 +21,7 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <SelfContained>true</SelfContained>
 
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <Product>Vanta</Product>
     <Company>Brayden Dolph</Company>
     <Description>Vanta settings</Description>

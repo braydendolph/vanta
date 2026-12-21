@@ -147,7 +147,13 @@ namespace vanta
         }
 
         CompositionData data{ 19, &policy, sizeof(policy) };
-        fn(hwnd, &data);
+        BOOL ok = fn(hwnd, &data);
+        static int logged = 0;
+        if (logged < 20)
+        {
+            ++logged;
+            Log(L"accent hwnd=%p state=%d color=%08X ok=%d err=%lu", hwnd, policy.state, policy.gradientColor, ok, ok ? 0 : GetLastError());
+        }
     }
 
     void ResetAccent(HWND hwnd)
@@ -174,6 +180,7 @@ namespace vanta
                 if (old.hwnd == bar.hwnd) { bar.look = old.look; bar.applied = old.applied; }
 
         m_bars = std::move(fresh);
+        Log(L"taskbars found: %zu", m_bars.size());
     }
 
     HWND Taskbars::Primary() const

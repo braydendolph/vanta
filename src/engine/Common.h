@@ -39,4 +39,8 @@ namespace vanta
     std::wstring ProcessNameOfWindow(HWND hwnd);
 
     std::wstring ClassNameOf(HWND hwnd);
+
+    // Appends one line to %LOCALAPPDATA%\Vanta\engine.log (kept small; reset each start).
+    void Log(const wchar_t* fmt, ...);
+    void ResetLog();
 }
