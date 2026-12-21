@@ -16,11 +16,11 @@ namespace Vanta.Launcher;
 /// <summary>Fixed, Apple-like sizes for an icon grid.</summary>
 internal sealed record GridMetrics(int Columns, int Rows, double CellWidth, double CellHeight, double IconSize, double LabelSize)
 {
-    /// <summary>Desktop folder popup: 4 x 4, 64 px icons (like a Launchpad folder).</summary>
-    public static GridMetrics Folder(int rows) => new(4, rows, 100, 110, 64, 12);
+    /// <summary>Desktop folder (macOS Launchpad folder): up to 8 columns, 72 px icons, airy spacing.</summary>
+    public static GridMetrics Folder(int columns, int rows) => new(columns, rows, 124, 122, 72, 13);
 
-    /// <summary>Vanta Apps: 7 columns, 72 px icons.</summary>
-    public static GridMetrics Launcher(int rows) => new(7, rows, 132, 132, 72, 12.5);
+    /// <summary>Vanta Apps: 7 columns, the same 72 px icons and labels.</summary>
+    public static GridMetrics Launcher(int rows) => new(7, rows, 132, 126, 72, 13);
 
     public int PerPage => Columns * Rows;
 }
@@ -209,15 +209,13 @@ internal static class Tile
             FontSize = m.LabelSize,
             Foreground = label,
             TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.NoWrap,          // one line, like macOS
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 2,
-            LineHeight = m.LabelSize + 3,
-            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            Width = m.CellWidth - 12,
+            MaxLines = 1,
+            Width = m.CellWidth - 10,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        var stack = new StackPanel { Spacing = 7, Padding = new Thickness(0, 6, 0, 0), Children = { iconHost, text } };
+        var stack = new StackPanel { Spacing = 9, Padding = new Thickness(0, 8, 0, 0), Children = { iconHost, text } };
 
         var button = new Button
         {

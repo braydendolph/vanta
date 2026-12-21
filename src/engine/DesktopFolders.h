@@ -11,8 +11,14 @@ namespace vanta::folders
     void SetEnabled(bool on);
     bool Enabled();                    // any thread
 
-    // Main thread: Explorer restarted, so the icon positions must be read again.
-    void Invalidate();
+    // Explorer restarted or the icons were just shown (Peek): read the icon positions again,
+    // after delayMs. Until then double-clicks go to Explorer.
+    void Invalidate(DWORD delayMs = 0);
+
+    // What the hook decided for a double-click, for the log.
+    enum class Decision { Off, NotOnIcons, NoCache, Miss, Hit };
+    const wchar_t* DecisionName(Decision d);
+    size_t CacheSize();
 
     // Mouse hook thread, first click of a possible double-click. Cheap: if the click is on the
     // desktop icons and the cache is older than 2 s, a thread-pool refresh is queued.
@@ -25,7 +31,7 @@ namespace vanta::folders
 
     // Mouse hook thread, second click. Lock-free-ish and local only: true when a folder icon
     // (icon + label, not the gap around it) is under pt; that folder is kept for OpenPending.
-    bool FolderAt(POINT pt);
+    bool FolderAt(POINT pt, Decision* why = nullptr);
 
     // Main thread: show the popup for the folder found by FolderAt. Reuses a running popup
     // process when there is one, otherwise starts Vanta.exe --folder.

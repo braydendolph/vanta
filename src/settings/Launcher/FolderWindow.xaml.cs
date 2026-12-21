@@ -14,26 +14,25 @@ using Vanta.Services;
 namespace Vanta.Launcher;
 
 /// <summary>
-/// The macOS-style folder popup: a rounded frosted-glass card with the folder's apps in a fixed
-/// 4 x 4 grid (more pages if needed), opening from the folder icon. Started by the engine as
-/// Vanta.exe --folder "path" --at l,t,r,b. After closing it stays hidden (memory trimmed) for a
-/// while, and the next folder arrives over WM_COPYDATA and shows instantly.
+/// A desktop folder opened the macOS way: full-screen blur, the folder's name floating above a
+/// wide, very translucent glass card with its apps (up to 8 per row, 72 px icons). Started by
+/// the engine as Vanta.exe --folder "path" --at l,t,r,b. After closing it waits hidden (memory
+/// trimmed) for a while; the next folder arrives over WM_COPYDATA and shows instantly.
 /// </summary>
 public sealed partial class FolderWindow : Window
 {
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
     public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
 
-    private const double Radius = 26;
-    private const double PadX = 22, PadTop = 14, Header = 46, PadBottom = 14, DotsRow = 26;
-    private const int IconPixels = 128;      // 2x the 64 px icons: crisp on any screen
+    private const int MaxColumns = 8, MaxRows = 4;
+    private const double CardPadX = 40, CardPadTop = 34, CardPadBottom = 26;
+    private const int IconPixels = 144;      // 2x the 72 px icons: crisp on any screen
     private static readonly TimeSpan IdleExit = TimeSpan.FromMinutes(10);
 
     private readonly PopupChrome _chrome;
     private readonly DispatcherQueueTimer _idle, _trim;
     private PagedGrid? _grid;
     private string _path = "";
-    private bool _light;
     private bool _dismissing;
 
     public FolderWindow()
@@ -53,9 +52,18 @@ public sealed partial class FolderWindow : Window
         _trim.IsRepeating = false;
         _trim.Tick += (_, _) => PopupChrome.TrimMemory();
 
-        Motion.RoundClip(Bubble, (float)Radius);
-        Motion.SetOpacityNow(Card, 0);
-        PopupChrome.Log("folder popup process ready (window region + still snapshot under the glass)");
+        // The screen blur: in-app acrylic over the still snapshot, almost no tint, so the
+        // wallpaper's colours come through.
+        Blur.Background = new AcrylicBrush
+        {
+            TintColor = Colors.Black,
+            TintOpacity = 0.04,
+            TintLuminosityOpacity = 0.06,
+            FallbackColor = Windows.UI.Color.FromArgb(0xD0, 0x10, 0x14, 0x1C),
+        };
+        Motion.SetOpacityNow(Backdrop, 0);
+        Motion.SetOpacityNow(Stage, 0);
+        PopupChrome.Log("folder popup process ready (full-screen overlay over a still snapshot)");
     }
 
     /// <summary>Started ahead of time (--folder-warm): stay hidden until a folder is opened.</summary>
@@ -77,90 +85,67 @@ public sealed partial class FolderWindow : Window
         return true;
     }
 
-    /// <summary>Shows a folder next to its desktop icon (or at the mouse).</summary>
+    /// <summary>Shows a folder on the monitor its desktop icon is on (or the mouse's).</summary>
     public void Open(string path, int[]? anchor)
     {
         _idle.Stop();
         _trim.Stop();
         _dismissing = false;
         _path = path;
-        _light = VantaConfig.Load().FolderGlass == FolderGlass.Light;
-        TitleText.Text = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path;
+        bool light = VantaConfig.Load().FolderGlass == FolderGlass.Light;
+        var name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path;
+        TitleText.Text = TitleShadow.Text = name;
 
-        var items = AppCatalog.FolderItems(path);
-        int rows = Math.Clamp((items.Count + 3) / 4, 1, 4);
-        var m = GridMetrics.Folder(rows);
-        bool paged = items.Count > m.PerPage;
-
-        // Size and place (physical pixels), while still hidden.
+        // Cover the whole monitor (still hidden while we set up).
         GetCursorPos(out var cur);
-        int l, t, r, b;
-        if (anchor is { } a) { l = a[0]; t = a[1]; r = a[2]; b = a[3]; }
-        else { l = r = cur.X; t = b = cur.Y; }
-        double scale = PopupChrome.ScaleAt((l + r) / 2, (t + b) / 2);
+        int px = anchor is { } a ? (a[0] + a[2]) / 2 : cur.X, py = anchor is { } b ? (b[1] + b[3]) / 2 : cur.Y;
+        var display = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(px, py), DisplayAreaFallback.Nearest);
+        var bounds = display.OuterBounds;
+        double scale = PopupChrome.ScaleAt(px, py);
+        AppWindow.MoveAndResize(bounds);
+        Snapshot.Source = ScreenSnapshot.Capture(bounds.X, bounds.Y, bounds.Width, bounds.Height, bounds.Width > 2560 ? 0.5 : 1) ?? Snapshot.Source;
 
-        double cardW = m.Columns * m.CellWidth + 2 * PadX;
-        double cardH = PadTop + Header + rows * m.CellHeight + (paged ? DotsRow : 0) + PadBottom;
-        int w = (int)Math.Ceiling(cardW * scale), h = (int)Math.Ceiling(cardH * scale);
+        // Fixed sizes; up to 8 columns (fewer only if the screen is narrow), up to 4 rows, then pages.
+        var items = AppCatalog.FolderItems(path);
+        double screenW = bounds.Width / scale, screenH = bounds.Height / scale;
+        int cols = Math.Clamp((int)((screenW - 2 * CardPadX - 120) / 124), 3, MaxColumns);
+        int rowsFit = Math.Clamp((int)((screenH - 260) / 122), 1, MaxRows);
+        int rows = Math.Clamp((items.Count + cols - 1) / cols, 1, rowsFit);
+        var m = GridMetrics.Folder(cols, rows);
 
-        var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32((l + r) / 2, (t + b) / 2), DisplayAreaFallback.Nearest).WorkArea;
-        int gap = (int)(6 * scale);
-        int x = (l + r) / 2 - w / 2;
-        int y = b + gap;                                                   // card just below the icon
-        if (y + h > area.Y + area.Height) y = t - gap - h;                 // no room: above it
-        x = Math.Clamp(x, area.X + 8, Math.Max(area.X + 8, area.X + area.Width - w - 8));
-        y = Math.Clamp(y, area.Y + 8, Math.Max(area.Y + 8, area.Y + area.Height - h - 8));
-        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
-        _chrome.SetRoundRegion(w, h, (int)Math.Round(Radius * scale));
+        // The glass card: a faint white veil over the blurred screen, a fine light rim.
+        Face.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(light ? (byte)0x3A : (byte)0x1C, 0xFF, 0xFF, 0xFF));
+        var rim = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
+        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(light ? (byte)0x80 : (byte)0x4A, 0xFF, 0xFF, 0xFF) });
+        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(light ? (byte)0x30 : (byte)0x14, 0xFF, 0xFF, 0xFF) });
+        Face.BorderBrush = rim;
+        Card.Width = cols * m.CellWidth + 2 * CardPadX;
+        TitleArea.MaxWidth = Card.Width - 80;
 
-        // The glass: a still image of what's behind, blurred and tinted by the card.
-        Snapshot.Source = ScreenSnapshot.Capture(x, y, w, h) ?? Snapshot.Source;
-        ApplyLook();
-
-        // The grid.
-        var label = new SolidColorBrush(_light ? Windows.UI.Color.FromArgb(0xFF, 0x1D, 0x1D, 0x1F) : Windows.UI.Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
         GridHost.Children.Clear();
-        _grid = new PagedGrid(m, Dots, label, _light);
+        _grid = new PagedGrid(m, Dots, new SolidColorBrush(Colors.White), lightGlass: false);
         _grid.Invoked += Launch;
         _grid.SetItems(items);
         GridHost.Children.Add(_grid);
         EmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Foreground = label;
         AppCatalog.LoadIcons(DispatcherQueue, items, IconPixels);
 
-        // Open from the folder icon: scale 0.92 -> 1 and fade in, centred on the icon.
-        var from = new Vector2((float)(((l + r) / 2.0 - x) / scale), (float)(((t + b) / 2.0 - y) / scale));
-        Motion.SetOpacityNow(Card, 0);
+        // In: the screen blurs, the card scales 0.96 -> 1 and fades in.
+        Motion.SetOpacityNow(Backdrop, 0);
+        Motion.SetOpacityNow(Stage, 0);
         _chrome.BringToFront();
-        Motion.ScaleFade(Card, 0.92f, 1f, 0f, 1f, 200, from);
+        Motion.Fade(Backdrop, 1, 220);
+        Motion.ScaleFade(Stage, 0.96f, 1f, 0f, 1f, 200, new Vector2((float)(screenW / 2), (float)(screenH / 2)));
         PopupChrome.SignalFolderShown();
     }
 
-    private void ApplyLook()
-    {
-        Glass.Background = _light
-            ? new AcrylicBrush { TintColor = Windows.UI.Color.FromArgb(0xFF, 0xF5, 0xF5, 0xF7), TintOpacity = 0.42, TintLuminosityOpacity = 0.62, FallbackColor = Windows.UI.Color.FromArgb(0xF0, 0xF2, 0xF2, 0xF5) }
-            : new AcrylicBrush { TintColor = Windows.UI.Color.FromArgb(0xFF, 0x1E, 0x1E, 0x22), TintOpacity = 0.38, TintLuminosityOpacity = 0.5, FallbackColor = Windows.UI.Color.FromArgb(0xF0, 0x26, 0x26, 0x2A) };
-
-        // A fine light rim, brighter at the top, like light catching the edge of glass.
-        var rim = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
-        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(_light ? (byte)0xC0 : (byte)0x5C, 0xFF, 0xFF, 0xFF) });
-        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(_light ? (byte)0x50 : (byte)0x16, 0xFF, 0xFF, 0xFF) });
-        Rim.BorderBrush = rim;
-
-        var text = _light ? Windows.UI.Color.FromArgb(0xFF, 0x1D, 0x1D, 0x1F) : Colors.White;
-        TitleText.Foreground = new SolidColorBrush(text);
-        ExplorerGlyph.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xB0, text.R, text.G, text.B));
-        ExplorerButton.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x22, text.R, text.G, text.B));
-        ExplorerButton.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x12, text.R, text.G, text.B));
-    }
-
-    /// <summary>Fades the card out and hides; the process waits a while for the next folder.</summary>
+    /// <summary>Fades out and hides; the process waits a while for the next folder.</summary>
     private void Dismiss()
     {
         if (_dismissing || _chrome.IsHidden) return;
         _dismissing = true;
-        Motion.ScaleFade(Card, 1f, 0.96f, 1f, 0f, 130, done: () =>
+        Motion.Fade(Backdrop, 0, 160);
+        Motion.ScaleFade(Stage, 1f, 0.97f, 1f, 0f, 150, done: () =>
         {
             if (!_dismissing) return;   // reopened meanwhile
             _chrome.Hide();
@@ -178,6 +163,14 @@ public sealed partial class FolderWindow : Window
         Application.Current.Exit();
     }
 
+    // A click anywhere outside the card and title closes it, like macOS.
+    private void Root_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (ReferenceEquals(d, Card) || ReferenceEquals(d, TitleArea)) return;
+        Dismiss();
+    }
+
     private void Launch(AppEntry a)
     {
         if (AppCatalog.Launch(a)) Dismiss();
@@ -187,14 +180,6 @@ public sealed partial class FolderWindow : Window
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_path}\"") { UseShellExecute = true })?.Dispose(); }
         catch { }
-        Dismiss();
-    }
-
-    // A click in the transparent margin around the card counts as outside.
-    private void Root_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        for (var d = e.OriginalSource as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
-            if (ReferenceEquals(d, Bubble)) return;
         Dismiss();
     }
 

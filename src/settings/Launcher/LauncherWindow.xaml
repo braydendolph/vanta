@@ -12,6 +12,7 @@
         <Image x:Name="Snapshot" Stretch="Fill" IsHitTestVisible="False"/>
         <Grid x:Name="Backdrop" IsHitTestVisible="False">
             <Border x:Name="Dim"/>
+            <Border Background="#1F000000"/>
         </Grid>
 
         <Grid x:Name="Stage">
@@ -22,8 +23,8 @@
             </Grid.RowDefinitions>
 
             <!-- Search pill -->
-            <Grid x:Name="SearchPill" Width="300" Height="36" Margin="0,46,0,22" HorizontalAlignment="Center"
-                  CornerRadius="18" BorderThickness="1" Background="#1FFFFFFF" BorderBrush="#2EFFFFFF">
+            <Grid x:Name="SearchPill" Width="320" Height="38" Margin="0,48,0,26" HorizontalAlignment="Center"
+                  CornerRadius="19" BorderThickness="1" Background="#1CFFFFFF" BorderBrush="#40FFFFFF">
                 <FontIcon Glyph="&#xE721;" FontSize="13" HorizontalAlignment="Left" Margin="14,0,0,0" Opacity="0.75"/>
                 <TextBox x:Name="Search" PlaceholderText="Search" VerticalAlignment="Center" Margin="30,0,4,0"
                          BorderThickness="0" Padding="6,6,6,6" FontSize="14"

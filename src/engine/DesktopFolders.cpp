@@ -128,11 +128,16 @@ namespace vanta::folders
             }
             if (SUCCEEDED(init)) CoUninitialize();
 
+            const bool listShown = list && IsWindowVisible(list);
+            const size_t count = cells.size();
             AcquireSRWLockExclusive(&g_lock);
             g_cells.swap(cells);
             ReleaseSRWLockExclusive(&g_lock);
-            g_builtAt = GetTickCount64();
+            // Icons hidden (Quick hide / Peek) or Explorer not ready: there is nothing to cache yet;
+            // leave it marked "not built" so the next click on the icons reads them at once.
+            g_builtAt = listShown ? GetTickCount64() : 0;
             g_refreshing = false;
+            Log(L"Folder cache: %zu folder icon(s)%s", count, listShown ? L"" : L" (desktop icons not shown)");
         }
 
         void QueueRefresh()
@@ -172,17 +177,40 @@ namespace vanta::folders
 
     bool Enabled() { return g_enabled; }
 
-    void Invalidate()
+    void Invalidate(DWORD delayMs)
     {
         if (!g_enabled) return;
         g_builtAt = 0;
-        QueueRefresh();
+        if (delayMs == 0) { QueueRefresh(); return; }
+        // Give Explorer a moment to actually show the icons before reading them.
+        PTP_TIMER timer = CreateThreadpoolTimer([](PTP_CALLBACK_INSTANCE, void*, PTP_TIMER t)
+        {
+            QueueRefresh();
+            CloseThreadpoolTimer(t);
+        }, nullptr, nullptr);
+        if (!timer) { QueueRefresh(); return; }
+        ULARGE_INTEGER due;
+        due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(delayMs) * 10000);
+        FILETIME ft{ due.LowPart, due.HighPart };
+        SetThreadpoolTimer(timer, &ft, 0, 0);
+    }
+
+    const wchar_t* DecisionName(Decision d)
+    {
+        switch (d)
+        {
+        case Decision::Hit: return L"folder hit: swallowed, opening the popup";
+        case Decision::Miss: return L"no folder under the cursor: passed on";
+        case Decision::NoCache: return L"folder cache not built yet: passed to Explorer";
+        case Decision::NotOnIcons: return L"not on the desktop icons: passed on";
+        default: return L"folder grids off";
+        }
     }
 
     bool NoteClick(POINT pt)
     {
         if (!g_enabled || !IsDesktopListAt(pt)) return false;
-        if (GetTickCount64() - g_builtAt >= kStaleMs) QueueRefresh();
+        if (g_builtAt == 0 || GetTickCount64() - g_builtAt >= kStaleMs) QueueRefresh();
         bool onFolder = false;
         AcquireSRWLockShared(&g_lock);
         for (const auto& c : g_cells)
@@ -212,11 +240,27 @@ namespace vanta::folders
         }
     }
 
-    bool FolderAt(POINT pt)
+    size_t CacheSize()
     {
-        // No cache yet (Explorer still starting, first click of the session): leave the
-        // double-click to Explorer rather than risk eating it.
-        if (!g_enabled || g_builtAt == 0 || !IsDesktopListAt(pt)) return false;
+        AcquireSRWLockShared(&g_lock);
+        const size_t n = g_cells.size();
+        ReleaseSRWLockShared(&g_lock);
+        return n;
+    }
+
+    bool FolderAt(POINT pt, Decision* why)
+    {
+        Decision dummy;
+        if (!why) why = &dummy;
+        *why = Decision::Off;
+        if (!g_enabled) return false;
+        *why = Decision::NotOnIcons;
+        if (!IsDesktopListAt(pt)) return false;
+        // No cache yet (Explorer still starting, icons just shown): leave the double-click to
+        // Explorer rather than risk eating it, and read the icons now for next time.
+        *why = Decision::NoCache;
+        if (g_builtAt == 0) { QueueRefresh(); return false; }
+        *why = Decision::Miss;
         bool hit = false;
         AcquireSRWLockExclusive(&g_lock);
         for (const auto& c : g_cells)
@@ -224,6 +268,7 @@ namespace vanta::folders
             if (PtInRect(&c.rect, pt)) { g_pending = c; hit = true; break; }
         }
         ReleaseSRWLockExclusive(&g_lock);
+        if (hit) *why = Decision::Hit;
         return hit;
     }
 

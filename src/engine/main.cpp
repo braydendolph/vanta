@@ -28,6 +28,7 @@ namespace
     constexpr UINT kMsgPeek = WM_APP + 2;     // posted by the mouse hook on a desktop double-click
     constexpr UINT kMsgOpenFolder = WM_APP + 3; // posted by the mouse hook on a folder double-click
     constexpr UINT kMsgWarmFolder = WM_APP + 4; // posted by the mouse hook when a folder icon is clicked once
+    constexpr UINT kMsgFolderLog = WM_APP + 5;  // what the hook did with a desktop double-click (logged on the main thread)
 
     HINSTANCE g_inst = nullptr;
     HWND g_wnd = nullptr;
@@ -138,7 +139,11 @@ namespace
         {
             lastTime = 0;
             // Folder first: a double-click on a folder icon opens Vanta's popup instead.
-            if (folders::FolderAt(info->pt))
+            folders::Decision why = folders::Decision::Off;
+            const bool hit = folders::FolderAt(info->pt, &why);
+            if (why != folders::Decision::Off && why != folders::Decision::NotOnIcons)
+                PostMessageW(g_wnd, kMsgFolderLog, static_cast<WPARAM>(why), 0);
+            if (hit)
             {
                 swallowUp = true;
                 swallowedAt = now;
@@ -229,6 +234,7 @@ namespace
             return;
         }
         desktop::SetIconsVisible(true);
+        folders::Invalidate(400);   // the icons are back: read the folder positions again
         if (g_cfg.peekSeconds > 0)
             SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
     }
@@ -320,6 +326,7 @@ namespace
 
         ApplyIcons();
         folders::SetEnabled(g_cfg.folderGrids);
+        folders::Invalidate(600);   // icon mode may have changed: read the folder icons again
         // One mouse hook serves both Peek's double-click and the folder popups.
         // Re-installed on every reload: Windows can drop a low-level hook without telling us.
         StopMouseHook();
@@ -392,6 +399,10 @@ namespace
 
         case WM_HOTKEY:
             if (wp == kHotkeyPeek) Peek();
+            return 0;
+
+        case kMsgFolderLog:
+            Log(L"Desktop double-click: %s (cache: %zu folders)", folders::DecisionName(static_cast<folders::Decision>(wp)), folders::CacheSize());
             return 0;
 
         case kMsgWarmFolder:

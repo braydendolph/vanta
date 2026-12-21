@@ -4,52 +4,61 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Vanta folder">
 
-    <!-- The window is shaped to the card (a rounded window region), so nothing outside it can ever
-         show. Under the card lies a still image of what was on screen there: the glass blurs it, and
-         wherever the card isn't (anti-aliased corners, the open/close animation) it simply looks
-         like the desktop. -->
+    <!-- Like a macOS Launchpad folder: the whole screen blurs, the folder name floats above a wide,
+         very translucent glass card that takes on the wallpaper's colour. The window covers the
+         monitor and its bottom layer is a still image of the screen, so it never shows anything
+         but the (blurred) desktop. -->
     <Grid x:Name="Root" Background="Transparent" Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
         <Image x:Name="Snapshot" Stretch="Fill" IsHitTestVisible="False"/>
-        <Grid x:Name="Card">
-            <Grid x:Name="Bubble">
-                <Border x:Name="Glass" CornerRadius="26" IsHitTestVisible="False"/>
-                <Border x:Name="Edge" CornerRadius="26" BorderThickness="1" BorderBrush="#38000000" IsHitTestVisible="False"/>
-                <Border x:Name="Rim" CornerRadius="25" Margin="1" BorderThickness="1" IsHitTestVisible="False"/>
+        <Grid x:Name="Backdrop" IsHitTestVisible="False">
+            <Border x:Name="Blur"/>
+            <Border Background="#1F000000"/>
+        </Grid>
 
-                <Grid Padding="22,14,22,14">
+        <StackPanel x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="26">
+            <Grid x:Name="TitleArea" HorizontalAlignment="Center">
+                <!-- soft shadow under the title -->
+                <TextBlock x:Name="TitleShadow" Margin="0,2,0,0" Foreground="#40000000"
+                           FontFamily="Segoe UI Variable Display" FontWeight="SemiLight" FontSize="30"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" IsHitTestVisible="False"/>
+                <TextBlock x:Name="TitleText" Foreground="White"
+                           FontFamily="Segoe UI Variable Display" FontWeight="SemiLight" FontSize="30"
+                           TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            </Grid>
+
+            <Grid x:Name="Card">
+                <Border x:Name="Face" CornerRadius="40" BorderThickness="1"/>
+
+                <Grid Padding="40,34,40,26">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="46"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-
-                    <TextBlock x:Name="TitleText" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40,0,40,2"
-                               FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="20"
-                               TextTrimming="CharacterEllipsis" MaxLines="1"/>
-
-                    <Button x:Name="ExplorerButton" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-8,2"
-                            Width="30" Height="30" Padding="0" CornerRadius="15" BorderThickness="0"
-                            Click="OpenInExplorer_Click" ToolTipService.ToolTip="Open in File Explorer"
-                            AutomationProperties.Name="Open in File Explorer">
-                        <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonBackground" Color="Transparent"/>
-                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26FFFFFF"/>
-                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#14FFFFFF"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
-                        </Button.Resources>
-                        <FontIcon x:Name="ExplorerGlyph" Glyph="&#xE8A7;" FontSize="13"/>
-                    </Button>
-
-                    <Grid x:Name="GridHost" Grid.Row="1" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="EmptyText" Grid.Row="1" Text="This folder is empty" Visibility="Collapsed"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Opacity="0.7"/>
-
-                    <StackPanel x:Name="Dots" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
-                                Spacing="2" Margin="0,4,0,0" Visibility="Collapsed"/>
+                    <Grid x:Name="GridHost" HorizontalAlignment="Left"/>
+                    <TextBlock x:Name="EmptyText" Text="This folder is empty" Visibility="Collapsed" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Opacity="0.75"/>
+                    <StackPanel x:Name="Dots" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center"
+                                Spacing="4" Margin="0,6,0,0" Visibility="Collapsed"/>
                 </Grid>
+
+                <Button x:Name="ExplorerButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0"
+                        Width="30" Height="30" Padding="0" CornerRadius="15" BorderThickness="0"
+                        Click="OpenInExplorer_Click" ToolTipService.ToolTip="Open in File Explorer"
+                        AutomationProperties.Name="Open in File Explorer">
+                    <Button.Resources>
+                        <SolidColorBrush x:Key="ButtonBackground" Color="Transparent"/>
+                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#22FFFFFF"/>
+                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#12FFFFFF"/>
+                        <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
+                        <SolidColorBrush x:Key="ButtonForeground" Color="#A6FFFFFF"/>
+                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White"/>
+                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#CCFFFFFF"/>
+                    </Button.Resources>
+                    <FontIcon Glyph="&#xE8A7;" FontSize="13"/>
+                </Button>
             </Grid>
-        </Grid>
+        </StackPanel>
     </Grid>
 </Window>

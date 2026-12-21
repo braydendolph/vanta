@@ -42,12 +42,13 @@ public sealed partial class LauncherWindow : Window
         _chrome.Deactivated += () => { Toggle.MarkClosed(); Dismiss(); };
         _chrome.Request = OnRequest;
 
+        // Same glass as the desktop folders: a strong blur that keeps the wallpaper's colours.
         Dim.Background = new AcrylicBrush
         {
-            TintColor = Windows.UI.Color.FromArgb(0xFF, 0x0E, 0x0E, 0x12),
-            TintOpacity = 0.42,
-            TintLuminosityOpacity = 0.32,
-            FallbackColor = Windows.UI.Color.FromArgb(0xE6, 0x14, 0x14, 0x18),
+            TintColor = Colors.Black,
+            TintOpacity = 0.04,
+            TintLuminosityOpacity = 0.06,
+            FallbackColor = Windows.UI.Color.FromArgb(0xD0, 0x10, 0x14, 0x1C),
         };
 
         _idle = DispatcherQueue.CreateTimer();
@@ -90,7 +91,7 @@ public sealed partial class LauncherWindow : Window
         // Fixed Apple-like sizes; only the number of rows (and, on narrow screens, columns) follows the screen.
         double wDip = area.Width / scale, hDip = area.Height / scale;
         int cols = Math.Clamp((int)((wDip - 64) / 132), 4, 7);
-        int rows = Math.Clamp((int)((hDip - 104 - 64) / 132), 2, 5);
+        int rows = Math.Clamp((int)((hDip - 112 - 64) / 126), 2, 5);
         var m = GridMetrics.Launcher(rows) with { Columns = cols };
         if (_grid is null || m != _metrics)
         {
