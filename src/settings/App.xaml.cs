@@ -58,11 +58,13 @@ public partial class App : Application
         }
 
         Engine.EnsureRunning();
+        Installer.EnsureStartMenuShortcut();
 
         var cfg = VantaConfig.Load();
         Task.Run(() => Shortcuts.SyncLauncher(cfg.LauncherShortcut));
-
+        AppTheme.Load();
         Window = new MainWindow();
+        AppTheme.Apply();
         Window.Activate();
     }
 

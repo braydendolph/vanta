@@ -38,11 +38,12 @@ Vanta is two programs:
 
 ## Install
 
-1. Download `Vanta-portable-x64.zip` from [Releases](https://github.com/braydendolph/vanta/releases).
-2. Extract it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Vanta`.
-3. Run `Vanta.exe`. It starts the engine and turns on *Start with Windows*.
+1. Download `Vanta-portable-x64.zip` from [Releases](https://github.com/braydendolph/vanta/releases) and extract it.
+2. Double-click `Install.cmd`. It copies Vanta to `%LOCALAPPDATA%\Programs\Vanta` (no admin needed), adds a *Vanta* Start menu shortcut you can pin, offers a desktop shortcut, and starts the engine.
 
-To uninstall, turn off *Start with Windows* (or choose *Quit* on the Behavior page) and delete the folder. Settings live in `%LOCALAPPDATA%\Vanta`.
+To uninstall, use *Settings > Apps > Installed apps > Vanta > Uninstall*. Your settings stay in `%LOCALAPPDATA%\Vanta` unless you run `install.ps1 -Uninstall -RemoveSettings`.
+
+Prefer portable? Skip the installer and run `Vanta.exe` from wherever you extracted it; it adds the Start menu shortcut itself.
 
 ## How the taskbar effect works
 
