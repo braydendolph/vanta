@@ -31,12 +31,21 @@ public static class Engine
         if (!Signal(ReloadEvent)) EnsureRunning();
     }
 
-    public static void Quit() => Signal(QuitEvent);
+    /// <summary>Asks the engine to stop, and ends it if it hasn't stopped within a few seconds.</summary>
+    public static void Quit()
+    {
+        Signal(QuitEvent);
+        for (int i = 0; i < 30 && IsRunning; i++) Thread.Sleep(100);
+        foreach (var p in Process.GetProcessesByName("VantaEngine"))
+        {
+            try { p.Kill(); p.WaitForExit(2000); } catch { }
+            p.Dispose();
+        }
+    }
 
     public static void Restart()
     {
         Quit();
-        for (int i = 0; i < 30 && IsRunning; i++) Thread.Sleep(100);
         EnsureRunning();
     }
 

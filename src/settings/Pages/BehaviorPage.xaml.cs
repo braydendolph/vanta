@@ -56,7 +56,6 @@ public sealed partial class BehaviorPage : Page
     private void Quit_Click(object sender, RoutedEventArgs e)
     {
         Engine.Quit();
-        System.Threading.Thread.Sleep(400);
         UpdateEngine();
         Say(InfoBarSeverity.Informational, "Engine stopped. The taskbar and desktop are back to normal. Restart it any time from here.");
     }

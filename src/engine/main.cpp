@@ -301,7 +301,7 @@ namespace
                 {
                 case tray::kCmdOpen: tray::OpenSettings(); break;
                 case tray::kCmdPause: SetPaused(!g_cfg.paused); break;
-                case tray::kCmdQuit: Shutdown(true); PostQuitMessage(0); break;
+                case tray::kCmdQuit: Shutdown(true); Log(L"VantaEngine exiting (tray)"); ExitProcess(0); break;
                 }
                 break;
             }
@@ -386,10 +386,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         }
     }
 
-    DestroyWindow(g_wnd);
-    CloseHandle(reloadEvent);
-    CloseHandle(quitEvent);
+    Log(L"VantaEngine exiting");
+    // Leave straight away: XAML diagnostics threads loaded for the hook can keep a
+    // normal shutdown (CoUninitialize) waiting forever.
     CloseHandle(instance);
-    CoUninitialize();
-    return 0;
+    ExitProcess(0);
 }
