@@ -97,7 +97,7 @@ PeekModifiers=3        ; Ctrl + Alt
 PeekKey=72             ; H
 PeekDoubleClick=1
 PeekSeconds=10
-FolderGrids=0          ; double-click a desktop folder opens Vanta's popup
+FolderGrids=1          ; "Vanta folders": double-click a desktop folder opens Vanta's folder window
 
 [Folders]
 Style=b                ; b glass tile with previews | a Mac folder | c Windows folder
