@@ -4,9 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Vanta folder">
 
-    <!-- A small rounded pop-out window. The window itself is a little larger than the card (room
-         for its shadow) and its bottom layer is an image of the desktop right behind it, so its
-         corners and edges always look like the desktop: no black, no border, no jagged edge. -->
+    <!-- A small rounded pop-out window, cut to the card's shape. Its bottom layer is an image of
+         the desktop right behind it, so its edge always looks like the desktop: no black, no
+         border, no jagged edge. -->
     <Grid x:Name="Root" Background="Transparent" Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
         <Image x:Name="Behind" Stretch="Fill" IsHitTestVisible="False"/>
 

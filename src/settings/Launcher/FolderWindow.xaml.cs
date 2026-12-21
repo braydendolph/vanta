@@ -27,7 +27,7 @@ public sealed partial class FolderWindow : Window
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
     public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
 
-    private const double CardWidth = 560, Margin = 28, Radius = 26, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
+    private const double CardWidth = 560, Margin = 1, Radius = 26, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
     private const int Columns = 4, MaxVisibleRows = 4;
     private const int IconPixels = 128;      // 2x the 64 px icons
     private static readonly GridMetrics Metrics = new(Columns, 1, (CardWidth - 2 * PadX) / Columns, 106, 64, 12);
@@ -129,6 +129,10 @@ public sealed partial class FolderWindow : Window
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(px, py), DisplayAreaFallback.Nearest).WorkArea;
         int x = area.X + (area.Width - w) / 2, y = area.Y + (area.Height - h) / 2;
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
+        // The window is cut to the card's shape, 1 px outside it. The card's own smooth edge sits
+        // inside the cut, and the hairline between them shows the desktop image, so the edge is
+        // clean and nothing stale can show around the card (animated wallpapers, windows behind).
+        _chrome.SetRoundRegion(w, h, (int)Math.Round((Radius + Margin) * _scale));
 
         Card.Width = CardWidth;
         Card.Height = cardH;
@@ -173,11 +177,11 @@ public sealed partial class FolderWindow : Window
 
     private void ApplyLook()
     {
-        (byte face, byte rimTop, byte rimBottom, double shadow) = _look switch
+        (byte face, byte rimTop, byte rimBottom) = _look switch
         {
-            WindowLook.Glass => ((byte)0x2E, (byte)0x66, (byte)0x30, 0.30),
-            WindowLook.Blur => ((byte)0x00, (byte)0x2A, (byte)0x14, 0.40),
-            _ => ((byte)0x0D, (byte)0x80, (byte)0x4A, 0.18),
+            WindowLook.Glass => ((byte)0x2E, (byte)0x66, (byte)0x30),
+            WindowLook.Blur => ((byte)0x00, (byte)0x2A, (byte)0x14),
+            _ => ((byte)0x0D, (byte)0x80, (byte)0x4A),
         };
         Face.Background = _look == WindowLook.Blur
             ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x73, 0x14, 0x18, 0x1C))
@@ -187,7 +191,6 @@ public sealed partial class FolderWindow : Window
         rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(rimBottom, 0xFF, 0xFF, 0xFF) });
         Rim.BorderBrush = rim;
         Frosted.Visibility = _look == WindowLook.Clear ? Visibility.Collapsed : Visibility.Visible;
-        Motion.BuildShadow(Shadow, Radius, Margin, spread: 16, strength: shadow, offsetY: 5);
     }
 
     /// <summary>Re-reads the desktop behind the window (sharp for the edges, blurred for the glass).</summary>
