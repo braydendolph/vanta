@@ -129,9 +129,16 @@ internal sealed class PopupChrome
         try
         {
             using var ev = System.Threading.EventWaitHandle.OpenExisting(@"Local\Vanta.Folder.Shown");
-            ev.Set();
+            Log(ev.Set() ? "on screen; told the engine" : "on screen; couldn't signal the engine");
         }
-        catch { }   // started from settings (Preview): nobody is waiting
+        catch (System.Threading.WaitHandleCannotBeOpenedException)
+        {
+            Log("on screen (nobody waiting: opened from settings or the engine isn't running)");
+        }
+        catch (Exception ex)
+        {
+            Log("on screen; signalling the engine failed: " + ex.Message);
+        }
     }
 
     /// <summary>A few lines in %LOCALAPPDATA%\Vanta\popup.log, kept small.</summary>

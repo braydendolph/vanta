@@ -277,16 +277,32 @@ namespace vanta::folders
         constexpr wchar_t kShownEvent[] = L"Local\\Vanta.Folder.Shown";   // set by the popup once it's on screen
         HANDLE g_shown = nullptr;
 
-        struct Watch { std::wstring path; };
+        std::atomic<DWORD> g_openSeq{ 0 };
 
-        // If the popup didn't show up in time, open the folder in File Explorer, so a double-click
-        // is never simply lost.
-        void CALLBACK CheckShown(PTP_CALLBACK_INSTANCE, void* ctx, PTP_TIMER timer)
+        struct Watch { std::wstring path; DWORD seq; ULONGLONG started; };
+
+        bool PopupVisible()
+        {
+            HWND w = FindWindowW(kPopupClass, kPopupTitle);
+            return w && IsWindowVisible(w);
+        }
+
+        // Waits for the popup's "I'm on screen" signal. Only if it never comes (and the popup
+        // isn't visible either) is the folder opened in File Explorer instead, so a double-click
+        // is never lost and never opens both.
+        void CALLBACK OnShownOrTimeout(PTP_CALLBACK_INSTANCE, void* ctx, PTP_WAIT wait, TP_WAIT_RESULT result)
         {
             std::unique_ptr<Watch> w(static_cast<Watch*>(ctx));
-            if (WaitForSingleObject(g_shown, 0) != WAIT_OBJECT_0)
+            const ULONGLONG ms = GetTickCount64() - w->started;
+            if (result == WAIT_OBJECT_0)
+                Log(L"Folder popup confirmed on screen after %llu ms", ms);
+            else if (w->seq != g_openSeq)
+                Log(L"Folder popup: no confirmation, but a newer folder request replaced this one");
+            else if (PopupVisible())
+                Log(L"Folder popup: no signal after %llu ms, but its window is visible; not opening Explorer", ms);
+            else
             {
-                Log(L"Folder popup didn't appear; opening the folder in File Explorer instead");
+                Log(L"Folder popup didn't appear within %llu ms; opening the folder in File Explorer instead", ms);
                 std::wstring cmd = L"explorer.exe \"" + w->path + L"\"";
                 STARTUPINFOW si{ sizeof(si) };
                 PROCESS_INFORMATION pi{};
@@ -296,18 +312,18 @@ namespace vanta::folders
                     CloseHandle(pi.hProcess);
                 }
             }
-            CloseThreadpoolTimer(timer);
+            CloseThreadpoolWait(wait);
         }
 
         void WatchFor(const std::wstring& path, DWORD ms)
         {
-            auto* w = new Watch{ path };
-            PTP_TIMER timer = CreateThreadpoolTimer(CheckShown, w, nullptr);
-            if (!timer) { delete w; return; }
+            auto* w = new Watch{ path, g_openSeq.load(), GetTickCount64() };
+            PTP_WAIT wait = CreateThreadpoolWait(OnShownOrTimeout, w, nullptr);
+            if (!wait) { delete w; return; }
             ULARGE_INTEGER due;
             due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(ms) * 10000);
             FILETIME ft{ due.LowPart, due.HighPart };
-            SetThreadpoolTimer(timer, &ft, 0, 0);
+            SetThreadpoolWait(wait, g_shown, &ft);
         }
     }
 
@@ -319,6 +335,8 @@ namespace vanta::folders
         if (c.path.empty()) return;
         if (!g_shown) g_shown = CreateEventW(nullptr, TRUE, FALSE, kShownEvent);
         if (g_shown) ResetEvent(g_shown);
+        g_openSeq++;
+        Log(L"Folder popup requested: %s", c.path.c_str());
 
         const RECT& r = c.rect;
         const std::wstring at = std::to_wstring(r.left) + L"," + std::to_wstring(r.top) + L"," +
@@ -338,7 +356,7 @@ namespace vanta::folders
             if (SendMessageTimeoutW(popup, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
                                     SMTO_ABORTIFHUNG, 1000, &accepted) && accepted)
             {
-                if (g_shown) WatchFor(c.path, 2500);
+                if (g_shown) WatchFor(c.path, 4000);
                 return;
             }
             Log(L"Folder popup: waiting popup didn't take the request; starting a new one");
@@ -354,7 +372,7 @@ namespace vanta::folders
             AllowSetForegroundWindow(pi.dwProcessId);
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
-            if (g_shown) WatchFor(c.path, 8000);   // a cold start takes longer
+            if (g_shown) WatchFor(c.path, 12000);   // a cold start takes longer
         }
         else
         {
