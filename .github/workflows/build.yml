@@ -101,7 +101,6 @@ jobs:
           if (-not $alive -or -not $p.MainWindowTitle) { throw "The settings window didn't stay open" }
 
       - name: Installer test (install, then uninstall)
-        continue-on-error: true
         shell: pwsh
         run: |
           Copy-Item dist/Vanta "$env:RUNNER_TEMP/VantaZip" -Recurse
