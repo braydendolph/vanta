@@ -3,10 +3,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:Vanta.Controls"
+    NavigationCacheMode="Required"
     Background="Transparent">
 
     <ScrollViewer>
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40">
+        <StackPanel Style="{StaticResource PageStack}">
             <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,8,0,22">
                 <Image Source="ms-appx:///Assets/VantaLogo.png" Width="56" Height="56"/>
                 <StackPanel VerticalAlignment="Center" Spacing="2">

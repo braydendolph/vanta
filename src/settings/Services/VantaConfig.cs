@@ -68,9 +68,70 @@ public sealed class VantaConfig
     // [Launcher]
     public bool LauncherShortcut { get; set; } = true;
 
+    // ---- writing off the UI thread ------------------------------------------------
+    // Saves hand the finished file contents to a background writer, so clicking a switch never waits on
+    // the disk or the engine. Until it's written, reads see that pending copy, so quick changes never undo each other.
+
+    private static readonly object Gate = new();
+    private static Ini? _pending;
+    private static bool _pendingReload, _flushing;
+
+    /// <summary>The settings as they stand: the not-yet-written copy if there is one, else the file.</summary>
+    public static Ini ReadIni()
+    {
+        lock (Gate)
+            if (_pending is not null) return _pending.Clone();
+        return Ini.Load(FilePath);
+    }
+
+    /// <summary>Queues the file to be written (latest wins) and, if asked, the engine to reload after.</summary>
+    public static void WriteIni(Ini ini, bool reloadEngine = true)
+    {
+        lock (Gate)
+        {
+            _pending = ini;
+            _pendingReload |= reloadEngine;
+            if (_flushing) return;
+            _flushing = true;
+        }
+        System.Threading.Tasks.Task.Run(Flush);
+    }
+
+    private static void Flush()
+    {
+        while (true)
+        {
+            Ini snapshot;
+            bool reload;
+            lock (Gate)
+            {
+                if (_pending is null) { _flushing = false; return; }
+                snapshot = _pending;
+                reload = _pendingReload;
+                _pendingReload = false;
+            }
+            try { snapshot.Save(FilePath); } catch { }
+            lock (Gate)
+                if (ReferenceEquals(_pending, snapshot)) _pending = null;
+            if (reload) Engine.Reload();
+        }
+    }
+
+    /// <summary>Waits (briefly) until queued writes are on disk; used before exit and reset.</summary>
+    public static void WaitForWrites(int timeoutMs = 3000)
+    {
+        var until = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < until)
+        {
+            lock (Gate)
+                if (!_flushing) return;
+            System.Threading.Thread.Sleep(10);
+        }
+    }
+
     public static VantaConfig Load()
     {
-        var ini = Ini.Load(FilePath);
+        var ini = ReadIni();
         var c = new VantaConfig();
         c.Paused = Bool(ini, "General", "Paused", c.Paused);
         c.StartWithWindows = Bool(ini, "General", "StartWithWindows", c.StartWithWindows);
@@ -102,10 +163,10 @@ public sealed class VantaConfig
         return c;
     }
 
-    /// <summary>Writes the file (keeping keys this app doesn't know about) and pokes the engine.</summary>
+    /// <summary>Saves (keeping keys this app doesn't know about) and pokes the engine. Returns at once; the write happens in the background.</summary>
     public void Save()
     {
-        var ini = Ini.Load(FilePath);
+        var ini = ReadIni();
         ini.Set("General", "Paused", B(Paused));
         ini.Set("General", "StartWithWindows", B(StartWithWindows));
         ini.Set("General", "TrayIcon", B(TrayIcon));
@@ -134,8 +195,7 @@ public sealed class VantaConfig
 
         ini.Set("Launcher", "StartMenuShortcut", B(LauncherShortcut));
 
-        ini.Save(FilePath);
-        Engine.Reload();
+        WriteIni(ini);
     }
 
     private static string B(bool v) => v ? "1" : "0";
@@ -183,12 +243,12 @@ public sealed class VantaConfig
 
     public static void ResetToDefaults()
     {
+        WaitForWrites();
         var keepHidden = Ini.Load(FilePath).Get("State", "VantaHidIcons", "0");
         if (File.Exists(FilePath)) File.Delete(FilePath);
         new VantaConfig().Save();
-        var ini = Ini.Load(FilePath);
+        var ini = ReadIni();
         ini.Set("State", "VantaHidIcons", keepHidden);
-        ini.Save(FilePath);
-        Engine.Reload();
+        WriteIni(ini);
     }
 }

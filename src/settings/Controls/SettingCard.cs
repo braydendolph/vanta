@@ -15,12 +15,37 @@ public sealed class SettingCard : ContentControl
     public string Header { get => (string)GetValue(HeaderProperty); set => SetValue(HeaderProperty, value); }
 
     public static readonly DependencyProperty DescriptionProperty =
-        DependencyProperty.Register(nameof(Description), typeof(string), typeof(SettingCard), new PropertyMetadata(""));
+        DependencyProperty.Register(nameof(Description), typeof(string), typeof(SettingCard),
+            new PropertyMetadata("", (d, _) => ((SettingCard)d).UpdateDescription()));
     public string Description { get => (string)GetValue(DescriptionProperty); set => SetValue(DescriptionProperty, value); }
 
     public static readonly DependencyProperty GlyphProperty =
         DependencyProperty.Register(nameof(Glyph), typeof(string), typeof(SettingCard), new PropertyMetadata(""));
     public string Glyph { get => (string)GetValue(GlyphProperty); set => SetValue(GlyphProperty, value); }
+
+    private TextBlock? _description;
+
+    public SettingCard()
+    {
+        // Hover feedback for the whole row (see the PointerOver state in Styles.xaml).
+        PointerEntered += (_, _) => VisualStateManager.GoToState(this, "PointerOver", true);
+        PointerExited += (_, _) => VisualStateManager.GoToState(this, "Normal", true);
+        PointerCanceled += (_, _) => VisualStateManager.GoToState(this, "Normal", true);
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _description = GetTemplateChild("DescriptionText") as TextBlock;
+        UpdateDescription();
+    }
+
+    /// <summary>Rows without a description centre their title instead of leaving an empty line.</summary>
+    private void UpdateDescription()
+    {
+        if (_description is not null)
+            _description.Visibility = string.IsNullOrEmpty(Description) ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     /// <summary>
     /// A card whose control is a ToggleSwitch toggles when you click anywhere on the row,

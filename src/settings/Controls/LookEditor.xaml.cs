@@ -21,8 +21,7 @@ public sealed partial class LookEditor : UserControl
     };
 
     private const double MaxAlpha = 204; // 80 %
-    private static readonly SolidColorBrush SelectedRing = new(ColorHelper.FromArgb(0xFF, 0x2F, 0xD3, 0x9A));
-    private static readonly SolidColorBrush IdleRing = new(ColorHelper.FromArgb(0x55, 0x80, 0x80, 0x80));
+    private static readonly SolidColorBrush NoRing = new(Colors.Transparent);
     private bool _loading;
     private uint _rgb;
     private readonly Button[] _swatches = new Button[Palette.Length];
@@ -32,12 +31,13 @@ public sealed partial class LookEditor : UserControl
     public LookEditor()
     {
         InitializeComponent();
+        ActualThemeChanged += (_, _) => Refresh();
         for (int i = 0; i < Palette.Length; i++)
         {
             var (name, rgb) = Palette[i];
             var b = new Button
             {
-                Style = (Style)Application.Current.Resources["Swatch"],
+                Style = (Style)Application.Current.Resources["ColorSwatch"],
                 Background = new SolidColorBrush(ToColor(0xFF000000 | rgb)),
                 Tag = rgb,
             };
@@ -84,12 +84,12 @@ public sealed partial class LookEditor : UserControl
         bool clear = ModeBox.SelectedIndex <= 1; // Clear and Glass have no colour options
         TintRow.Visibility = clear ? Visibility.Collapsed : Visibility.Visible;
         StrengthText.Text = $"{StrengthSlider.Value:0}%";
+        var ring = new SolidColorBrush(ActualTheme == ElementTheme.Light ? ColorHelper.FromArgb(0xE6, 0, 0, 0) : Colors.White);
         foreach (var b in _swatches)
         {
             if (b is null) continue;
             bool on = (uint)b.Tag == _rgb;
-            b.BorderBrush = on ? SelectedRing : IdleRing;
-            b.BorderThickness = new Thickness(on ? 3 : 1);
+            b.BorderBrush = on ? ring : NoRing;
         }
     }
 

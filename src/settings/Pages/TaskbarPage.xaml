@@ -3,30 +3,31 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:Vanta.Controls"
+    NavigationCacheMode="Required"
     Background="Transparent">
 
     <ScrollViewer>
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40">
+        <StackPanel Style="{StaticResource PageStack}">
             <TextBlock Text="Taskbar" Style="{StaticResource PageTitle}"/>
-            <TextBlock Text="Vanta changes how the taskbar looks depending on what's on screen. It works with auto-hide: the look applies whenever the taskbar slides up."
+            <TextBlock Text="A different look for each situation. Works with auto-hide."
                        Style="{StaticResource PageSubtitle}"/>
 
             <c:SettingCard Header="Taskbar effects" Glyph="&#xE790;"
-                           Description="Turn off to hand the taskbar back to Windows' own look.">
+                           Description="Off gives the taskbar back to Windows.">
                 <ToggleSwitch x:Name="EnabledSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="EnabledSwitch_Toggled"/>
             </c:SettingCard>
 
             <StackPanel x:Name="LooksPanel">
                 <c:SettingCard Header="Border" Glyph="&#xE81E;"
-                               Description="The thin line along the top edge of the taskbar.">
+                               Description="The thin line along the top edge.">
                     <ToggleSwitch x:Name="BorderSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="BorderSwitch_Toggled"/>
                 </c:SettingCard>
                 <c:SettingCard Header="Dock-style hover" Glyph="&#xE8A3;"
-                               Description="App icons grow out of the taskbar under the pointer, like the macOS Dock, instead of the highlight. Needs taskbar effects on.">
+                               Description="Icons grow under the pointer, like the macOS Dock.">
                     <ToggleSwitch x:Name="DockSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="DockSwitch_Toggled"/>
                 </c:SettingCard>
                 <c:SettingCard x:Name="DockSizeCard" Header="Hover size" Glyph="&#xE740;"
-                               Description="How big the icon under the pointer gets. Its neighbours grow a little less.">
+                               Description="How big the icon under the pointer gets.">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Slider x:Name="DockSizeSlider" Width="180" Minimum="110" Maximum="140" StepFrequency="5"
                                 ValueChanged="DockSizeSlider_ValueChanged"/>
@@ -37,31 +38,31 @@
                 <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
                               Description="When no app fills the screen."/>
                 <c:LookEditor x:Name="MaximizedLook" Glyph="&#xE740;" Header="Behind maximized and full-screen apps"
-                              Description="Glass is almost clear, with just enough blur to set the taskbar apart."/>
+                              Description="Glass is almost clear, with a hint of blur."/>
 
-                <c:SettingCard Header="Separate look while Start or Search is open" Glyph="&#xE721;"
-                               Description="Uses the look below when Start or Search is in front.">
+                <c:SettingCard Header="Own look while Start is open" Glyph="&#xE721;"
+                               Description="Also applies to Search.">
                     <ToggleSwitch x:Name="StartStateSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="StartStateSwitch_Toggled"/>
                 </c:SettingCard>
                 <c:LookEditor x:Name="StartLook" Glyph="&#xE71D;" Header="While Start or Search is open"
-                              Description="Matches the Start menu so the two feel like one panel."/>
+                              Description="Match Start so the two feel like one panel."/>
             </StackPanel>
 
             <TextBlock Text="Windows taskbar settings" Style="{StaticResource SectionHeader}"/>
 
-            <c:SettingCard Header="Automatically hide the taskbar" Glyph="&#xE7C4;"
-                           Description="Slides away until you move the pointer to the bottom of the screen.">
+            <c:SettingCard Header="Auto-hide" Glyph="&#xE7C4;"
+                           Description="Slides away until the pointer reaches the bottom edge.">
                 <ToggleSwitch x:Name="AutoHideSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="AutoHideSwitch_Toggled"/>
             </c:SettingCard>
 
-            <c:SettingCard Header="Alignment" Glyph="&#xE8E3;" Description="Where the icons sit on the taskbar.">
+            <c:SettingCard Header="Alignment" Glyph="&#xE8E3;" Description="Where the icons sit.">
                 <ComboBox x:Name="AlignBox" MinWidth="160" SelectionChanged="AlignBox_SelectionChanged">
                     <ComboBoxItem Content="Left"/>
                     <ComboBoxItem Content="Center"/>
                 </ComboBox>
             </c:SettingCard>
 
-            <c:SettingCard Header="Search" Glyph="&#xE721;" Description="How search shows up on the taskbar.">
+            <c:SettingCard Header="Search" Glyph="&#xE721;">
                 <ComboBox x:Name="SearchBox" MinWidth="160" SelectionChanged="SearchBox_SelectionChanged">
                     <ComboBoxItem Content="Hidden"/>
                     <ComboBoxItem Content="Icon only"/>

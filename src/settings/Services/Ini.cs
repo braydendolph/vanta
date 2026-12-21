@@ -32,6 +32,14 @@ public sealed class Ini
         return ini;
     }
 
+    /// <summary>A separate copy that can be edited without touching this one.</summary>
+    public Ini Clone()
+    {
+        var copy = new Ini();
+        foreach (var (section, keys) in _sections) copy._sections.Add((section, new List<(string, string)>(keys)));
+        return copy;
+    }
+
     private List<(string Key, string Value)>? SectionKeys(string section, bool create)
     {
         foreach (var s in _sections)
