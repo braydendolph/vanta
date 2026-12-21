@@ -99,7 +99,19 @@ public sealed partial class LookEditor : UserControl
         if (!_loading) Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => Raise();
+    private void ModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Switching to Blur or Tint with no tint yet would look like nothing changed: start from a
+        // visible default (Blur 20 %, Tint 50 %) the user can then adjust.
+        if (!_loading && ModeBox.SelectedIndex >= 2 && StrengthSlider.Value < 1)
+        {
+            _loading = true;
+            if (_rgb == 0 && ModeBox.SelectedIndex == 3) _rgb = 0x101418;
+            StrengthSlider.Value = ModeBox.SelectedIndex == 2 ? 20 : 50;
+            _loading = false;
+        }
+        Raise();
+    }
     private void StrengthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) => Raise();
 
     private void Swatch_Click(object sender, RoutedEventArgs e)

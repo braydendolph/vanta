@@ -39,13 +39,13 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Color" Style="{StaticResource CaptionTextBlockStyle}"
+                    <TextBlock Text="Tint color" Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <StackPanel x:Name="Swatches" Orientation="Horizontal" Spacing="4"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="2">
                     <Grid>
-                        <TextBlock Text="Strength" Style="{StaticResource CaptionTextBlockStyle}"
+                        <TextBlock Text="Tint strength" Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         <TextBlock x:Name="StrengthText" HorizontalAlignment="Right" Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

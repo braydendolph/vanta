@@ -37,10 +37,12 @@ public sealed class VantaConfig
     // [Taskbar]
     public bool TaskbarEnabled { get; set; } = true;
     public Look Desktop { get; set; } = new(LookMode.Clear, 0x00000000);
-    public Look Maximized { get; set; } = new(LookMode.Glass, 0x00000000);
+    // Fresh installs: Clear everywhere except behind maximized apps, where a soft blur keeps icons readable.
+    // Keep in step with src/engine/Config.h.
+    public Look Maximized { get; set; } = new(LookMode.Blur, 0x26202020);
     public bool StartState { get; set; } = true;
     public bool Border { get; set; }
-    public Look Start { get; set; } = new(LookMode.Blur, 0x33101418);
+    public Look Start { get; set; } = new(LookMode.Clear, 0x00000000);
     /// <summary>Dock-style hover: taskbar app icons grow under the pointer.</summary>
     public bool DockHover { get; set; }
     /// <summary>Size of the hovered icon in percent (110..140).</summary>

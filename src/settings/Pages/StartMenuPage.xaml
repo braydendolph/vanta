@@ -12,8 +12,8 @@
             <TextBlock Text="Windows' Start options in one place. Some apply after Start restarts."
                        Style="{StaticResource PageSubtitle}"/>
 
-            <TextBlock Text="Layout" Style="{StaticResource SectionHeader}"/>
-            <c:SettingCard Header="Layout" Glyph="&#xE71D;" Description="More pins or more recommendations.">
+            <TextBlock x:Name="LayoutHeader" Text="Layout" Style="{StaticResource SectionHeader}"/>
+            <c:SettingCard x:Name="LayoutCard" Header="Layout" Glyph="&#xE71D;" Description="More pins or more recommendations.">
                 <ComboBox x:Name="LayoutBox" MinWidth="200" SelectionChanged="LayoutBox_SelectionChanged">
                     <ComboBoxItem Content="Default"/>
                     <ComboBoxItem Content="More pins"/>
