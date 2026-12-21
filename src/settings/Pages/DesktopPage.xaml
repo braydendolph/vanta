@@ -56,23 +56,10 @@
                 </c:SettingCard>
             </StackPanel>
 
-            <!-- Folders as app grids -->
-            <TextBlock Text="Folders" Style="{StaticResource SectionHeader}"/>
-            <c:SettingCard Header="Open desktop folders as app grids" Glyph="&#xE8B7;"
-                           Description="Double-click a folder on the desktop to see its apps in a glass popup, like on a Mac. File Explorer is one click away in its corner.">
-                <ToggleSwitch x:Name="FolderGridSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="FolderSetting_Changed"/>
+            <!-- Desktop folders have their own page now (Folders). -->
+            <c:SettingCard Header="Desktop folders" Glyph="&#xE8B7;" Description="Folder style, the folder window and renaming moved to the Folders page.">
+                <HyperlinkButton Content="Go to Folders" Click="GoFolders_Click"/>
             </c:SettingCard>
-            <StackPanel x:Name="FolderLookPanel">
-                <c:SettingCard Header="Glass" Glyph="&#xE790;" Description="The popup is frosted glass with rounded corners, like a folder on a Mac. Pick dark or light glass.">
-                    <ComboBox x:Name="GlassBox" MinWidth="140" SelectionChanged="FolderSetting_Changed">
-                        <ComboBoxItem Content="Dark"/>
-                        <ComboBoxItem Content="Light"/>
-                    </ComboBox>
-                </c:SettingCard>
-                <c:SettingCard Header="Try it" Glyph="&#xE768;" Description="Opens one of your desktop folders.">
-                    <Button x:Name="TryFolderButton" Content="Preview" Click="TryFolder_Click"/>
-                </c:SettingCard>
-            </StackPanel>
 
             <!-- 4: stash -->
             <TextBlock Text="Stash" Style="{StaticResource SectionHeader}"/>

@@ -65,6 +65,11 @@ A watcher thread waits on the engine's `Local\Vanta.Tap.Hold` mutex. When the mu
 - **Folders as app grids:** the engine's single low-level mouse hook (the same one Peek uses) handles it. On a first click on the desktop icons, if the cache is older than 2 s, a thread-pool job reads every icon's name and exact bounds (icon + label) through Active Accessibility and keeps the real folders. If the second click of a double-click lands inside a cached folder rect, the hook swallows it (plus a quick third click, so Explorer never sees a double-click) and posts to the main thread. The main thread hands the request to a waiting popup process by `WM_COPYDATA`, or starts `Vanta.exe --folder "<path>" --at l,t,r,b`. A popup hides when dismissed (memory trimmed) and exits after 10 minutes idle; a single click on a folder icon pre-starts one hidden (`--folder-warm`) so the double-click opens instantly.
 - **Glass look:** popup windows are per-pixel transparent (a transparent system backdrop); the card is a rounded (26 px) XAML shape holding a snapshot of the screen behind it under an in-app acrylic brush, so corners are smooth at any radius. `Program.Main` hands a new `--folder` / `--launcher` launch to the waiting window over `WM_COPYDATA` before the UI framework even starts.
 
+## Folders (0.5)
+
+- **Folder window:** double-clicking a desktop folder opens a small rounded pop-out window (`Vanta.exe --folder`, reused while warm). The window is cut to its 26 px card shape and its bottom layer is a capture of the desktop behind it; looks are *Clear* (default, sharp), *Glass* and *Blur* (the capture blurred in-process, so there is no edge halo). While the window is dragged it is excluded from screen capture so the glass can follow. Click the title to rename the real folder.
+- **Folder style:** `Vanta.exe --folder-icons` (headless) points each desktop folder's `desktop.ini` `IconResource` at an icon in `%LOCALAPPDATA%\Vanta\folder-icons`: B renders a glass tile with the first four apps, A uses the bundled Mac folder, C (or Vanta folders off, or `--restore` on uninstall) puts back what was there before (saved in `folders.ini`). The engine runs it at start-up, when the setting changes, and when the desktop changes (change notification, debounced 4 s).
+
 ## Config file
 
 `%LOCALAPPDATA%\Vanta\config.ini`:
@@ -93,10 +98,12 @@ PeekModifiers=3        ; Ctrl + Alt
 PeekKey=72             ; H
 PeekDoubleClick=1
 PeekSeconds=10
-FolderGrids=0          ; double-click a desktop folder opens Vanta's popup
+FolderGrids=1          ; "Vanta folders": double-click a desktop folder opens Vanta's folder window
 
 [Folders]
-Glass=dark             ; dark | light (sizes are fixed: 4 x 4, 64 px icons)
+Style=b                ; b glass tile with previews | a Mac folder | c Windows folder
+Look=clear             ; clear | glass | blur (folder window and Vanta Apps)
+Rename=1
 
 [Launcher]
 StartMenuShortcut=1

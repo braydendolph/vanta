@@ -165,5 +165,10 @@ namespace vanta
         if (peekSeconds > 0 && peekSeconds < 2) peekSeconds = 2;
         if (peekSeconds > 600) peekSeconds = 600;
         folderGrids = ReadBool(file, L"Desktop", L"FolderGrids", def.folderGrids);
+        {
+            const auto st = Read(file, L"Folders", L"Style", L"b");
+            const wchar_t ch = st.empty() ? L'b' : static_cast<wchar_t>(std::towlower(st[0]));
+            folderStyle = (ch == L'a' || ch == L'c') ? ch : L'b';
+        }
     }
 }

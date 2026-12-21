@@ -99,6 +99,89 @@ jobs:
           Write-Host "Start menu shortcut created: $(Test-Path $lnk)"
           if (-not $alive -or -not $p.MainWindowTitle) { throw "The settings window didn't stay open" }
 
+      # Desktop folders: style B / A / C on a test folder, and screenshots of the folder window
+      # and Vanta Apps (uploaded as the "ui-shots" artifact for a visual check).
+      - name: Folder test (icons, restore, folder window)
+        shell: pwsh
+        run: |
+          Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          $shots = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/ui-shots"
+          $desk = [Environment]::GetFolderPath('Desktop')
+          $f = Join-Path $desk 'Vanta Test'
+          New-Item -ItemType Directory -Force $f | Out-Null
+          $ws = New-Object -ComObject WScript.Shell
+          foreach ($t in 'notepad.exe', 'cmd.exe', 'regedit.exe', 'explorer.exe', 'charmap.exe') {
+            $l = $ws.CreateShortcut((Join-Path $f ($t -replace '\.exe$', '.lnk'))); $l.TargetPath = "$env:WINDIR\System32\$t"
+            if ($t -eq 'explorer.exe' -or $t -eq 'regedit.exe') { $l.TargetPath = "$env:WINDIR\$t" }
+            $l.Save()
+          }
+          $cfg = "$env:LOCALAPPDATA\Vanta\config.ini"
+          function Set-Cfg($style, $look) {
+            Set-Content $cfg "[Desktop]`r`nFolderGrids=1`r`n[Folders]`r`nStyle=$style`r`nLook=$look`r`nRename=1`r`n" -Encoding Unicode
+          }
+          function Ini($key) { (Get-Content (Join-Path $f 'desktop.ini') -ErrorAction SilentlyContinue | Where-Object { $_ -like "$key=*" }) -join '' }
+
+          Set-Cfg 'b' 'clear'
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons' -Wait
+          $b = Ini 'IconResource'
+          $ico = Get-ChildItem "$env:LOCALAPPDATA\Vanta\folder-icons" -Filter *.ico | Select-Object -First 1
+          Write-Host "B: $b; icon file: $($ico.Name) $([math]::Round($ico.Length/1KB)) KB; folder attributes: $((Get-Item $f).Attributes)"
+          if (-not $b -or -not $ico) { throw "style B didn't apply" }
+          Add-Type -AssemblyName System.Drawing
+          $i = New-Object System.Drawing.Icon $ico.FullName, 256, 256
+          Write-Host "icon loads: $($i.Width)x$($i.Height)"
+          Copy-Item $ico.FullName "$shots/style-b.ico"
+          Write-Host "SHOT-BEGIN style-b-ico"; Write-Host ([Convert]::ToBase64String([IO.File]::ReadAllBytes($ico.FullName))); Write-Host "SHOT-END style-b-ico"
+
+          Set-Cfg 'a' 'glass'
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons' -Wait
+          $a = Ini 'IconResource'
+          Write-Host "A: $a"
+          if ($a -notlike '*mac.ico*') { throw "style A didn't apply" }
+
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons', '--restore' -Wait
+          $c = Test-Path (Join-Path $f 'desktop.ini')
+          Write-Host "C (restore): desktop.ini left: $c; folder attributes: $((Get-Item $f).Attributes)"
+          if ($c) { throw "restore left desktop.ini behind" }
+
+          # Folder window and Vanta Apps on screen (best effort: the runner may not draw them).
+          Add-Type -AssemblyName System.Windows.Forms
+          function Shot($name) {
+            $bnd = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bnd.Width, $bnd.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($bnd.Location, [System.Drawing.Point]::Empty, $bnd.Size)
+            $bmp.Save("$shots/$name.png"); $g.Dispose()
+            # A small JPEG copy in the log too (base64), so the shot can be checked without the artifact.
+            $sw = 760; $sh = [int]($bnd.Height * $sw / $bnd.Width)
+            $small = New-Object System.Drawing.Bitmap $bmp, $sw, $sh
+            $ms = New-Object System.IO.MemoryStream; $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "SHOT-BEGIN $name"; Write-Host ([Convert]::ToBase64String($ms.ToArray())); Write-Host "SHOT-END $name"
+            $small.Dispose(); $bmp.Dispose()
+          }
+          foreach ($look in 'clear', 'glass', 'blur') {
+            Set-Cfg 'b' $look
+            $p = Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder', "`"$f`"" -PassThru
+            Start-Sleep 6; Shot "folder-$look"
+            Get-Process Vanta -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+          }
+          Set-Cfg 'b' 'glass'
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--launcher' | Out-Null
+          Start-Sleep 8; Shot 'launcher-glass'
+          Get-Process Vanta -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+          Set-Cfg 'b' 'clear'
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--page', 'folders' | Out-Null
+          Start-Sleep 10; Shot 'settings-folders'
+          Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Content "$env:LOCALAPPDATA\Vanta\popup.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Remove-Item $f -Recurse -Force
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: ui-shots
+          path: ${{ runner.temp }}/ui-shots
+          if-no-files-found: ignore
+
       - name: Installer test (install, then uninstall)
         shell: pwsh
         run: |

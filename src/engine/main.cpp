@@ -326,6 +326,7 @@ namespace
 
         ApplyIcons();
         folders::SetEnabled(g_cfg.folderGrids);
+        folders::SetIconStyle(g_cfg.folderGrids, g_cfg.folderStyle);
         folders::Invalidate(600);   // icon mode may have changed: read the folder icons again
         // One mouse hook serves both Peek's double-click and the folder popups.
         // Re-installed on every reload: Windows can drop a low-level hook without telling us.
@@ -345,6 +346,7 @@ namespace
         StopPeek();
         StopMouseHook();
         folders::SetEnabled(false);
+        folders::StopIconWatch();
         if (restoreIcons && g_vantaHidIcons)
         {
             desktop::SetIconsVisible(true);

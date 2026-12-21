@@ -25,6 +25,9 @@ internal sealed class PopupChrome
     /// <summary>Raised when the popup loses focus (a click elsewhere). The owner closes or hides it.</summary>
     public event Action? Deactivated;
 
+    /// <summary>The window moved (dragged by its title bar), and the drag starting / ending.</summary>
+    public event Action? Moved, MoveStarted, MoveEnded;
+
     /// <summary>A request from another launch (tag, text). Return true to accept it.</summary>
     public Func<uint, string, bool>? Request { get; set; }
 
@@ -181,8 +184,21 @@ internal sealed class PopupChrome
             var text = cds.lpData == IntPtr.Zero ? "" : Marshal.PtrToStringUni(cds.lpData, Math.Max(0, cds.cbData / 2 - 1)) ?? "";
             return handler((uint)cds.dwData, text) ? 1 : IntPtr.Zero;
         }
+        if (msg == 0x0231 /* WM_ENTERSIZEMOVE */) MoveStarted?.Invoke();
+        else if (msg == 0x0232 /* WM_EXITSIZEMOVE */) MoveEnded?.Invoke();
+        else if (msg == 0x0003 /* WM_MOVE */ && !_hidden) Moved?.Invoke();
         return DefSubclassProc(hwnd, msg, wp, lp);
     }
+
+    /// <summary>Starts dragging the window, as if its (custom) title bar were a real one.</summary>
+    public void BeginDrag()
+    {
+        ReleaseCapture();
+        SendMessageW(Hwnd, 0x00A1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+    }
+
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
 
     /// <summary>Sends a request to a running popup window. Used before the UI framework even starts.</summary>
     public static bool Send(IntPtr hwnd, uint tag, string text)

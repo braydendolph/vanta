@@ -14,7 +14,6 @@ public sealed partial class DesktopPage : Page
 {
     private bool _loading = true; // until Load() has filled the controls
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
-    private readonly DispatcherTimer _folderSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
 
 
     public DesktopPage()
@@ -22,13 +21,11 @@ public sealed partial class DesktopPage : Page
         InitializeComponent();
         for (char k = 'A'; k <= 'Z'; k++) KeyBox.Items.Add(k.ToString());
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SavePeek(); };
-        _folderSaveTimer.Tick += (_, _) => { _folderSaveTimer.Stop(); SaveFolders(); };
         Loaded += (_, _) => Load();
         // Leaving the page within the save delay must not lose a change.
         Unloaded += (_, _) =>
         {
             if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SavePeek(); }
-            if (_folderSaveTimer.IsEnabled) { _folderSaveTimer.Stop(); SaveFolders(); }
         };
     }
 
@@ -42,10 +39,7 @@ public sealed partial class DesktopPage : Page
         DoubleClickSwitch.IsOn = cfg.PeekDoubleClick;
         StaySwitch.IsOn = cfg.PeekSeconds == 0;
         SecondsSlider.Value = cfg.PeekSeconds == 0 ? 10 : Math.Clamp(cfg.PeekSeconds, 3, 60);
-        FolderGridSwitch.IsOn = cfg.FolderGrids;
-        GlassBox.SelectedIndex = cfg.FolderGlass == FolderGlass.Light ? 1 : 0;
         _loading = false;
-        UpdateFolderPanel();
         UpdatePeekPanel();
         LoadItems();
         UpdateStashInfo();
@@ -102,56 +96,7 @@ public sealed partial class DesktopPage : Page
         QueueSave();
     }
 
-    // ---- folders as app grids ----
-
-    private void UpdateFolderPanel()
-    {
-        FolderLookPanel.Visibility = FolderGridSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void QueueFolderSave()
-    {
-        if (_loading) return;
-        _folderSaveTimer.Stop();
-        _folderSaveTimer.Start();
-    }
-
-    private void SaveFolders()
-    {
-        var cfg = VantaConfig.Load();
-        cfg.FolderGrids = FolderGridSwitch.IsOn;
-        cfg.FolderGlass = GlassBox.SelectedIndex == 1 ? FolderGlass.Light : FolderGlass.Dark;
-        cfg.Save();
-    }
-
-    private void FolderSetting_Changed(object sender, RoutedEventArgs e)
-    {
-        if (FolderLookPanel is null) return; // still building the page
-        UpdateFolderPanel();
-        QueueFolderSave();
-    }
-
-    private void TryFolder_Click(object sender, RoutedEventArgs e)
-    {
-        // Save first so the preview shows the current choices.
-        _folderSaveTimer.Stop();
-        SaveFolders();
-        var folder = Directory.Exists(DesktopItems.DesktopDir)
-            ? new DirectoryInfo(DesktopItems.DesktopDir).EnumerateDirectories()
-                  .FirstOrDefault(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)?.FullName
-            : null;
-        folder ??= DesktopItems.DesktopDir;
-        try
-        {
-            Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Vanta.exe"))
-            {
-                UseShellExecute = false,
-                ArgumentList = { "--folder", folder },
-                WorkingDirectory = AppContext.BaseDirectory,
-            })?.Dispose();
-        }
-        catch { }
-    }
+    private void GoFolders_Click(object sender, RoutedEventArgs e) => App.Window?.NavigateTo("folders");
 
     // ---- stash ----
 

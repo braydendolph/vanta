@@ -1,4 +1,5 @@
 #include "DesktopFolders.h"
+#include "Config.h"
 #include <ole2.h>
 #include <oleacc.h>
 #include <atomic>
@@ -379,5 +380,116 @@ namespace vanta::folders
             Log(L"Folder popup: couldn't start Vanta.exe (%lu)", GetLastError());
             if (g_shown) WatchFor(c.path, 0);
         }
+    }
+}
+
+// ---- folder icon style (B glass tile / A Mac / C Windows) ----
+
+namespace vanta::folders
+{
+    namespace
+    {
+        bool g_iconsKnown = false;     // main thread
+        bool g_iconsEnabled = false;
+        wchar_t g_iconsStyle = L'b';
+
+        HANDLE g_change = INVALID_HANDLE_VALUE;   // desktop change notification
+        PTP_WAIT g_changeWait = nullptr;
+        PTP_TIMER g_debounce = nullptr;
+
+        void RunFolderIcons()
+        {
+            const std::wstring exe = ExeDir() + L"Vanta.exe";
+            std::wstring cmd = L"\"" + exe + L"\" --folder-icons";
+            STARTUPINFOW si{ sizeof(si) };
+            PROCESS_INFORMATION pi{};
+            const std::wstring dir = ExeDir();
+            if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
+                               nullptr, dir.c_str(), &si, &pi))
+            {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            else Log(L"Folder icons: couldn't start Vanta.exe (%lu)", GetLastError());
+        }
+
+        void CALLBACK OnDebounce(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER)
+        {
+            RunFolderIcons();
+        }
+
+        void ArmDebounce(DWORD ms)
+        {
+            if (!g_debounce) return;
+            ULARGE_INTEGER due;
+            due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(ms) * 10000);
+            FILETIME ft{ due.LowPart, due.HighPart };
+            SetThreadpoolTimer(g_debounce, &ft, 0, 0);   // re-arming pushes it back: one run per burst
+        }
+
+        void CALLBACK OnDesktopChange(PTP_CALLBACK_INSTANCE, void*, PTP_WAIT wait, TP_WAIT_RESULT)
+        {
+            ArmDebounce(4000);
+            if (FindNextChangeNotification(g_change)) SetThreadpoolWait(wait, g_change, nullptr);
+        }
+
+        void StartWatch()
+        {
+            if (g_change != INVALID_HANDLE_VALUE) return;
+            PWSTR desk = nullptr;
+            if (FAILED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &desk))) return;
+            // Files and folders added, removed or renamed anywhere under the desktop (one level of
+            // folders is what matters). Vanta's own writes settle: a run that changes nothing writes nothing.
+            g_change = FindFirstChangeNotificationW(desk, TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME);
+            CoTaskMemFree(desk);
+            if (g_change == INVALID_HANDLE_VALUE) return;
+            g_debounce = CreateThreadpoolTimer(OnDebounce, nullptr, nullptr);
+            g_changeWait = CreateThreadpoolWait(OnDesktopChange, nullptr, nullptr);
+            if (g_changeWait) SetThreadpoolWait(g_changeWait, g_change, nullptr);
+        }
+    }
+
+    void StopIconWatch()
+    {
+        if (g_changeWait)
+        {
+            SetThreadpoolWait(g_changeWait, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(g_changeWait, TRUE);
+            CloseThreadpoolWait(g_changeWait);
+            g_changeWait = nullptr;
+        }
+        if (g_debounce)
+        {
+            SetThreadpoolTimer(g_debounce, nullptr, 0, 0);
+            WaitForThreadpoolTimerCallbacks(g_debounce, TRUE);
+            CloseThreadpoolTimer(g_debounce);
+            g_debounce = nullptr;
+        }
+        if (g_change != INVALID_HANDLE_VALUE)
+        {
+            FindCloseChangeNotification(g_change);
+            g_change = INVALID_HANDLE_VALUE;
+        }
+    }
+
+    void SetIconStyle(bool enabled, wchar_t style)
+    {
+        const bool changed = !g_iconsKnown || enabled != g_iconsEnabled || style != g_iconsStyle;
+        g_iconsKnown = true;
+        g_iconsEnabled = enabled;
+        g_iconsStyle = style;
+
+        const bool live = enabled && style != L'c';   // only the custom icons need keeping up to date
+        if (live) StartWatch(); else StopIconWatch();
+        if (!changed) return;
+
+        // At start-up with Vanta folders off there's nothing to undo unless Vanta styled them before.
+        if (!enabled || style == L'c')
+        {
+            const std::wstring manifest = Config::Dir() + L"\\folder-icons\\folders.ini";
+            if (GetFileAttributesW(manifest.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+        }
+        Log(L"Folder icons: %s, style %c", enabled ? L"on" : L"off", style);
+        RunFolderIcons();
     }
 }

@@ -19,6 +19,19 @@ public static class Program
     private static int Main(string[] args)
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        // Vanta.exe --folder-icons [--restore]: re-style the desktop folders and exit (no window).
+        if (args.Any(a => a.Equals("--folder-icons", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                var cfg = Vanta.Services.VantaConfig.Load();
+                bool restore = args.Any(a => a.Equals("--restore", StringComparison.OrdinalIgnoreCase));
+                Vanta.Services.FolderIcons.ApplyAll(!restore && cfg.FolderGrids, cfg.FolderStyle);
+            }
+            catch (Exception ex) { PopupChrome.Log("folder icons failed: " + ex.Message); }
+            return 0;
+        }
+
         try
         {
             if (HandOff(args)) return 0;

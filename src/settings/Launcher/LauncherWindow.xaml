@@ -11,8 +11,8 @@
              then the blur and dim fading in over it: Launchpad's backdrop. -->
         <Image x:Name="Snapshot" Stretch="Fill" IsHitTestVisible="False"/>
         <Grid x:Name="Backdrop" IsHitTestVisible="False">
+            <Image x:Name="Frosted" Stretch="Fill"/>
             <Border x:Name="Dim"/>
-            <Border Background="#1F000000"/>
         </Grid>
 
         <Grid x:Name="Stage">

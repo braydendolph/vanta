@@ -42,15 +42,6 @@ public sealed partial class LauncherWindow : Window
         _chrome.Deactivated += () => { Toggle.MarkClosed(); Dismiss(); };
         _chrome.Request = OnRequest;
 
-        // Same glass as the desktop folders: a strong blur that keeps the wallpaper's colours.
-        Dim.Background = new AcrylicBrush
-        {
-            TintColor = Colors.Black,
-            TintOpacity = 0.04,
-            TintLuminosityOpacity = 0.06,
-            FallbackColor = Windows.UI.Color.FromArgb(0xD0, 0x10, 0x14, 0x1C),
-        };
-
         _idle = DispatcherQueue.CreateTimer();
         _idle.Interval = IdleExit;
         _idle.IsRepeating = false;
@@ -88,6 +79,22 @@ public sealed partial class LauncherWindow : Window
         AppWindow.MoveAndResize(area);
         Snapshot.Source = ScreenSnapshot.Capture(area.X, area.Y, area.Width, area.Height, area.Width > 2560 ? 0.5 : 1) ?? Snapshot.Source;
 
+        // Same look setting as the desktop folders: Clear (a light dim), Glass (frosted), Blur (heavy, darker).
+        var look = VantaConfig.Load().FolderLook;
+        if (look == WindowLook.Clear)
+        {
+            Frosted.Visibility = Visibility.Collapsed;
+            Dim.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 0, 0, 0));
+        }
+        else
+        {
+            // Blurred at a small size: smooth, cheap, and no halo along the screen edges.
+            bool heavy = look == WindowLook.Blur;
+            Frosted.Source = ScreenSnapshot.Capture(area.X, area.Y, area.Width, area.Height, heavy ? 0.125 : 0.2, heavy ? 8 : 6, Frosted.Source as Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap) ?? Frosted.Source;
+            Frosted.Visibility = Visibility.Visible;
+            Dim.Background = new SolidColorBrush(heavy ? Windows.UI.Color.FromArgb(0x59, 0x10, 0x14, 0x18) : Windows.UI.Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        }
+
         // Fixed Apple-like sizes; only the number of rows (and, on narrow screens, columns) follows the screen.
         double wDip = area.Width / scale, hDip = area.Height / scale;
         int cols = Math.Clamp((int)((wDip - 64) / 132), 4, 7);
@@ -97,7 +104,7 @@ public sealed partial class LauncherWindow : Window
         {
             _metrics = m;
             GridHost.Children.Clear();
-            _grid = new PagedGrid(m, Dots, _label, lightGlass: false);
+            _grid = new PagedGrid(m, Dots, _label, lightGlass: false) { LabelShadow = true };
             _grid.Invoked += Launch;
             GridHost.Children.Add(_grid);
         }
