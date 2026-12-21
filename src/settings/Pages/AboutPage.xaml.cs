@@ -10,7 +10,7 @@ public sealed partial class AboutPage : Page
     public AboutPage()
     {
         InitializeComponent();
-        Loaded += (_, _) =>
+        Loaded += async (_, _) =>
         {
             var v = Assembly.GetExecutingAssembly().GetName().Version;
             VersionText.Text = v is null ? "" : $"Version {v.Major}.{v.Minor}.{v.Build}";
@@ -18,7 +18,8 @@ public sealed partial class AboutPage : Page
             var os = Environment.OSVersion.Version;
             WindowsText.Text = $"{(os.Build >= 22000 ? "Windows 11" : "Windows 10")} · build {os.Build}";
 
-            var mem = Engine.MemoryMB();
+            MemoryText.Text = "…";
+            var mem = await System.Threading.Tasks.Task.Run(Engine.MemoryMB);
             MemoryText.Text = mem.HasValue ? $"{mem:0.0} MB" : "Not running";
         };
     }

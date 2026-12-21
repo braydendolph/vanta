@@ -3,21 +3,22 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:Vanta.Controls"
+    NavigationCacheMode="Required"
     Background="Transparent">
 
     <ScrollViewer>
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40">
+        <StackPanel Style="{StaticResource PageStack}">
             <TextBlock Text="Behavior" Style="{StaticResource PageTitle}"/>
-            <TextBlock Text="Vanta is two parts: a tiny background engine that's always on, and this window, which only runs while it's open."
+            <TextBlock Text="A tiny engine runs in the background. This window only runs while it's open."
                        Style="{StaticResource PageSubtitle}"/>
 
             <c:SettingCard Header="Start with Windows" Glyph="&#xE7E8;" Description="Starts the background engine when you sign in.">
                 <ToggleSwitch x:Name="StartupSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="StartupSwitch_Toggled"/>
             </c:SettingCard>
-            <c:SettingCard Header="Tray icon" Glyph="&#xE7E7;" Description="A small V in the system tray to open Vanta, pause or quit.">
+            <c:SettingCard Header="Tray icon" Glyph="&#xE7E7;" Description="Open, pause or quit from the system tray.">
                 <ToggleSwitch x:Name="TraySwitch" OnContent="" OffContent="" MinWidth="0" Toggled="TraySwitch_Toggled"/>
             </c:SettingCard>
-            <c:SettingCard Header="Pause taskbar effects" Glyph="&#xE769;" Description="Gives the taskbar back to Windows until you resume.">
+            <c:SettingCard Header="Pause taskbar effects" Glyph="&#xE769;" Description="Windows' own taskbar until you resume.">
                 <ToggleSwitch x:Name="PauseSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="PauseSwitch_Toggled"/>
             </c:SettingCard>
 
@@ -28,10 +29,10 @@
                     <Button x:Name="QuitButton" Content="Quit" Click="Quit_Click"/>
                 </StackPanel>
             </c:SettingCard>
-            <c:SettingCard Header="Settings file" Glyph="&#xE8B7;" Description="Vanta keeps everything in one small config.ini file.">
+            <c:SettingCard Header="Settings file" Glyph="&#xE8B7;" Description="Everything lives in one small config.ini.">
                 <Button Content="Open folder" Click="OpenFolder_Click"/>
             </c:SettingCard>
-            <c:SettingCard Header="Reset everything" Glyph="&#xE777;" Description="Puts all Vanta settings back to how they started.">
+            <c:SettingCard Header="Reset everything" Glyph="&#xE777;" Description="All Vanta settings back to their defaults.">
                 <Button Content="Reset" Click="Reset_Click"/>
             </c:SettingCard>
 

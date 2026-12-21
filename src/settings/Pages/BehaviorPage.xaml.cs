@@ -27,9 +27,9 @@ public sealed partial class BehaviorPage : Page
         UpdateEngine();
     }
 
-    private void UpdateEngine()
+    private async void UpdateEngine()
     {
-        var mem = Engine.MemoryMB();
+        var mem = await System.Threading.Tasks.Task.Run(Engine.MemoryMB);
         EngineCard.Description = mem.HasValue ? $"Running, using {mem:0.0} MB of memory." : "Not running.";
         QuitButton.IsEnabled = mem.HasValue;
     }
@@ -46,16 +46,18 @@ public sealed partial class BehaviorPage : Page
     private void TraySwitch_Toggled(object sender, RoutedEventArgs e) => Change(c => c.TrayIcon = TraySwitch.IsOn);
     private void PauseSwitch_Toggled(object sender, RoutedEventArgs e) => Change(c => c.Paused = PauseSwitch.IsOn);
 
-    private void Restart_Click(object sender, RoutedEventArgs e)
+    private async void Restart_Click(object sender, RoutedEventArgs e)
     {
-        Engine.Restart();
+        EngineCard.Description = "Restarting…";
+        await System.Threading.Tasks.Task.Run(Engine.Restart);
         UpdateEngine();
         Say(InfoBarSeverity.Success, "Engine restarted.");
     }
 
-    private void Quit_Click(object sender, RoutedEventArgs e)
+    private async void Quit_Click(object sender, RoutedEventArgs e)
     {
-        Engine.Quit();
+        QuitButton.IsEnabled = false;
+        await System.Threading.Tasks.Task.Run(Engine.Quit);
         UpdateEngine();
         Say(InfoBarSeverity.Informational, "Engine stopped. The taskbar and desktop are back to normal. Restart it any time from here.");
     }
@@ -66,9 +68,9 @@ public sealed partial class BehaviorPage : Page
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{VantaConfig.Folder}\"") { UseShellExecute = true });
     }
 
-    private void Reset_Click(object sender, RoutedEventArgs e)
+    private async void Reset_Click(object sender, RoutedEventArgs e)
     {
-        VantaConfig.ResetToDefaults();
+        await System.Threading.Tasks.Task.Run(VantaConfig.ResetToDefaults);
         AppTheme.Load();
         AppTheme.Apply();
         Load();

@@ -20,6 +20,12 @@ public sealed partial class TaskbarPage : Page
         MaximizedLook.Changed += LookChanged;
         StartLook.Changed += LookChanged;
         Loaded += (_, _) => Load();
+        // Leaving the page within the save delay must not lose a change.
+        Unloaded += (_, _) =>
+        {
+            if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SaveLooks(); }
+            if (_dockTimer.IsEnabled) { _dockTimer.Stop(); SaveDock(); }
+        };
     }
 
     private void Load()

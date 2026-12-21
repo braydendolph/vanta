@@ -32,6 +32,9 @@ public sealed partial class MainWindow : Window
         int w = Math.Min((int)(1080 * scale), area.Width - 40), h = Math.Min((int)(760 * scale), area.Height - 40);
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
 
+        // Settings are written in the background; make sure the last one lands before the process ends.
+        Closed += (_, _) => Vanta.Services.VantaConfig.WaitForWrites();
+
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 

@@ -40,7 +40,7 @@ public static class AppTheme
 
     public static void Load()
     {
-        var ini = Ini.Load(VantaConfig.FilePath);
+        var ini = VantaConfig.ReadIni();
         Mode = ini.Get("Appearance", "Theme", "system").ToLowerInvariant() switch
         {
             "dark" => AppThemeMode.Dark,
@@ -66,11 +66,11 @@ public static class AppTheme
         if (accent is not null) Accent = IsHex(accent) ? accent.ToUpperInvariant() : accent.ToLowerInvariant();
         if (backdrop is { } b) Backdrop = b;
 
-        var ini = Ini.Load(VantaConfig.FilePath);
+        var ini = VantaConfig.ReadIni();
         ini.Set("Appearance", "Theme", Mode.ToString().ToLowerInvariant());
         ini.Set("Appearance", "Accent", Accent);
         ini.Set("Appearance", "Backdrop", Backdrop.ToString().ToLowerInvariant());
-        try { ini.Save(VantaConfig.FilePath); } catch { }
+        VantaConfig.WriteIni(ini, reloadEngine: false);
 
         Apply();
     }
@@ -90,9 +90,9 @@ public static class AppTheme
                 AppThemeMode.Light => ElementTheme.Light,
                 _ => ElementTheme.Default,
             };
-            // Flipping the theme makes every {ThemeResource} look itself up again, so the new accent shows everywhere.
-            root.RequestedTheme = root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
-            root.RequestedTheme = requested;
+            // The accent brushes were recoloured in place above, so only an actual light/dark change
+            // touches the theme (no flip-and-back, which made the window flash).
+            if (root.RequestedTheme != requested) root.RequestedTheme = requested;
 
             try { ApplyBackdrop(window); } catch { }
             UpdateForActualTheme();

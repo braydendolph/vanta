@@ -57,7 +57,7 @@ public partial class App : Application
             return;
         }
 
-        Engine.EnsureRunning();
+        Task.Run(Engine.EnsureRunning); // process lookup + start: keep it off the window's start-up path
         Installer.EnsureStartMenuShortcut();
 
         var cfg = VantaConfig.Load();

@@ -196,11 +196,14 @@ public sealed partial class DesktopPage : Page
 
     // ---- stash ----
 
-    private void UpdateStashInfo()
+    // Desktop scans and file moves run off the UI thread (OneDrive desktops can be slow).
+    private async void UpdateStashInfo()
     {
-        int onDesktop = DesktopItems.List().Count;
-        int stashed = DesktopItems.StashCount();
-        int shared = DesktopItems.PublicCount();
+        var (onDesktop, stashed, shared) = await System.Threading.Tasks.Task.Run(() =>
+        {
+            try { return (DesktopItems.List().Count, DesktopItems.StashCount(), DesktopItems.PublicCount()); }
+            catch { return (0, 0, 0); }
+        });
         var text = $"{onDesktop} item{(onDesktop == 1 ? "" : "s")} on your desktop · {stashed} in the stash";
         if (DesktopItems.IsInOneDrive) text += " · your Desktop is in OneDrive, so the stash sits beside it and keeps syncing";
         if (shared > 0) text += $" · {shared} shared shortcut{(shared == 1 ? "" : "s")} for all users stay put (Quick hide covers those)";
@@ -209,17 +212,19 @@ public sealed partial class DesktopPage : Page
         RestoreButton.IsEnabled = stashed > 0;
     }
 
-    private void StashButton_Click(object sender, RoutedEventArgs e)
+    private async void StashButton_Click(object sender, RoutedEventArgs e)
     {
-        var (moved, failed) = DesktopItems.Stash();
+        StashButton.IsEnabled = false;
+        var (moved, failed) = await System.Threading.Tasks.Task.Run(DesktopItems.Stash);
         Report($"Stashed {moved} item{(moved == 1 ? "" : "s")}.", failed);
         LoadItems();
         UpdateStashInfo();
     }
 
-    private void RestoreButton_Click(object sender, RoutedEventArgs e)
+    private async void RestoreButton_Click(object sender, RoutedEventArgs e)
     {
-        var (restored, failed) = DesktopItems.Restore();
+        RestoreButton.IsEnabled = false;
+        var (restored, failed) = await System.Threading.Tasks.Task.Run(DesktopItems.Restore);
         Report($"Put back {restored} item{(restored == 1 ? "" : "s")}.", failed);
         LoadItems();
         UpdateStashInfo();
@@ -240,10 +245,14 @@ public sealed partial class DesktopPage : Page
 
     // ---- pick and hide ----
 
-    private void LoadItems()
+    private async void LoadItems()
     {
+        var items = await System.Threading.Tasks.Task.Run(() =>
+        {
+            try { return DesktopItems.List(); }
+            catch { return new System.Collections.Generic.List<DesktopItem>(); }
+        });
         ItemsList.Items.Clear();
-        var items = DesktopItems.List();
         ItemsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in items)
         {

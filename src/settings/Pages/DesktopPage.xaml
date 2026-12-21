@@ -6,7 +6,7 @@
     Background="Transparent">
 
     <ScrollViewer>
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40">
+        <StackPanel Style="{StaticResource PageStack}">
             <TextBlock Text="Desktop" Style="{StaticResource PageTitle}"/>
             <TextBlock Text="Pick how you want a clean desktop. The first three never touch your files; Stash moves them into a folder you can reach any time."
                        Style="{StaticResource PageSubtitle}"/>
