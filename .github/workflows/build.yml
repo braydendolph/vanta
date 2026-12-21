@@ -64,7 +64,11 @@ jobs:
           Copy-Item build/Release/Vanta.Tap.dll dist/Vanta/
           Copy-Item README.md, LICENSE dist/Vanta/
           Copy-Item installer/install.ps1, installer/Install.cmd dist/Vanta/
-          Remove-Item dist/Vanta/*.pdb -ErrorAction SilentlyContinue
+          # Debug symbols and the symbol reader only matter to a debugger.
+          Remove-Item dist/Vanta/*.pdb, dist/Vanta/Microsoft.DiaSymReader.Native.amd64.dll -ErrorAction SilentlyContinue
+          foreach ($f in 'Vanta.exe', 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.ui.xaml.dll', 'Microsoft.WinUI.dll', 'Vanta.pri') {
+            if (-not (Test-Path (Join-Path dist/Vanta $f))) { throw "$f is missing from the build output" }
+          }
           # Vanta uses no Windows AI/ML; fail if those payloads creep back in through a package update.
           $ml = Get-ChildItem dist/Vanta -Recurse -Include onnxruntime*.dll, DirectML*.dll, Microsoft.Windows.AI*.dll, Microsoft.Windows.ML*.dll
           if ($ml) { $ml | ForEach-Object { Write-Host "  unexpected: $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }; throw "AI/ML payloads found in the build" }
@@ -75,6 +79,21 @@ jobs:
           Compress-Archive -Path dist/Vanta -DestinationPath Vanta-portable-x64.zip
           Get-Item build/Release/VantaEngine.exe, build/Release/Vanta.Tap.dll, Vanta-portable-x64.zip |
             Format-Table Name, @{n='KB';e={[math]::Round($_.Length/1KB)}}
+
+      # Best-effort smoke test: open the settings window on the runner and see that it stays up.
+      - name: Smoke test (settings window opens)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Vanta/Vanta.exe -PassThru
+          Start-Sleep 12
+          $p.Refresh()
+          $alive = -not $p.HasExited
+          Write-Host "Vanta.exe alive after 12 s: $alive; window title: '$($p.MainWindowTitle)'; memory: $([math]::Round($p.WorkingSet64/1MB)) MB"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | ForEach-Object { Write-Host $_.Message }
+          Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $alive -or -not $p.MainWindowTitle) { throw "The settings window didn't stay open" }
 
       - uses: actions/upload-artifact@v4
         with:

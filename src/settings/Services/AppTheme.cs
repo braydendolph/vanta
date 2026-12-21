@@ -94,8 +94,8 @@ public static class AppTheme
             root.RequestedTheme = root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
             root.RequestedTheme = requested;
 
-            try { ApplyBackdrop(window, root); } catch { }
-            UpdateCaptionButtons();
+            try { ApplyBackdrop(window); } catch { }
+            UpdateForActualTheme();
         }
         Changed?.Invoke();
     }
@@ -172,24 +172,24 @@ public static class AppTheme
     private static void Paint(ResourceDictionary d, bool isLight, Color dark, Color light)
     {
         var c = isLight ? light : dark;
-        Brush(d, "AccentFillColorDefaultBrush", c);
-        Brush(d, "AccentFillColorSecondaryBrush", c);
-        Brush(d, "AccentFillColorTertiaryBrush", c);
-        Brush(d, "AccentFillColorSelectedTextBackgroundBrush", Blend(light, dark, 0.5));
-        Brush(d, "AccentTextFillColorPrimaryBrush", isLight ? Blend(light, Colors.Black, 0.2) : Blend(dark, Colors.White, 0.3));
-        Brush(d, "AccentTextFillColorSecondaryBrush", isLight ? Blend(light, Colors.Black, 0.35) : Blend(dark, Colors.White, 0.3));
-        Brush(d, "AccentTextFillColorTertiaryBrush", c);
-        Brush(d, "SystemFillColorAttentionBrush", c);
-        Brush(d, "TextOnAccentFillColorPrimaryBrush", TextOn(c));
-        Brush(d, "TextOnAccentFillColorSecondaryBrush", TextOn(c));
+        SetBrush(d, "AccentFillColorDefaultBrush", c);
+        SetBrush(d, "AccentFillColorSecondaryBrush", c);
+        SetBrush(d, "AccentFillColorTertiaryBrush", c);
+        SetBrush(d, "AccentFillColorSelectedTextBackgroundBrush", Blend(light, dark, 0.5));
+        SetBrush(d, "AccentTextFillColorPrimaryBrush", isLight ? Blend(light, Colors.Black, 0.2) : Blend(dark, Colors.White, 0.3));
+        SetBrush(d, "AccentTextFillColorSecondaryBrush", isLight ? Blend(light, Colors.Black, 0.35) : Blend(dark, Colors.White, 0.3));
+        SetBrush(d, "AccentTextFillColorTertiaryBrush", c);
+        SetBrush(d, "SystemFillColorAttentionBrush", c);
+        SetBrush(d, "TextOnAccentFillColorPrimaryBrush", TextOn(c));
+        SetBrush(d, "TextOnAccentFillColorSecondaryBrush", TextOn(c));
 
         // Vanta's own brushes (Controls/Styles.xaml).
         if (d.ContainsKey("VantaAccent")) d["VantaAccent"] = c;
-        Brush(d, "VantaAccentBrush", c);
-        Brush(d, "VantaSoftBrush", Color.FromArgb(isLight ? (byte)0x14 : (byte)0x1A, c.R, c.G, c.B));
+        SetBrush(d, "VantaAccentBrush", c);
+        SetBrush(d, "VantaSoftBrush", Color.FromArgb(isLight ? (byte)0x14 : (byte)0x1A, c.R, c.G, c.B));
     }
 
-    private static void Brush(ResourceDictionary d, string key, Color c)
+    private static void SetBrush(ResourceDictionary d, string key, Color c)
     {
         if (!d.ContainsKey(key)) return;
         if (d[key] is SolidColorBrush b) b.Color = c;
@@ -197,7 +197,7 @@ public static class AppTheme
 
     // ---- window ----------------------------------------------------------
 
-    private static void ApplyBackdrop(Window window, FrameworkElement root)
+    private static void ApplyBackdrop(Window window)
     {
         var want = Backdrop;
         switch (want)
@@ -218,21 +218,23 @@ public static class AppTheme
                     window.SystemBackdrop = new DesktopAcrylicBackdrop();
                 break;
         }
-        if (root is Panel panel)
-        {
-            if (want == BackdropStyle.Solid)
-                panel.Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
-            else
-                panel.ClearValue(Panel.BackgroundProperty);
-        }
     }
 
-    /// <summary>Minimise/maximise/close glyphs follow the window's light or dark theme.</summary>
-    public static void UpdateCaptionButtons()
+    /// <summary>
+    /// Things that follow the window's actual light/dark theme but aren't theme resources:
+    /// the caption button glyphs and the Solid background. Also called when Windows switches theme.
+    /// </summary>
+    public static void UpdateForActualTheme()
     {
         try
         {
-            if (App.Window?.Content is FrameworkElement root) CaptionButtons(App.Window, root.ActualTheme);
+            if (App.Window?.Content is not Panel root) return;
+            var theme = root.ActualTheme;
+            CaptionButtons(App.Window, theme);
+            if (Backdrop == BackdropStyle.Solid)
+                root.Background = new SolidColorBrush(theme == ElementTheme.Light ? Gray(0xF3) : Gray(0x20));
+            else
+                root.ClearValue(Panel.BackgroundProperty);
         }
         catch { }
     }

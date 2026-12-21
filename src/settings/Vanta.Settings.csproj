@@ -20,6 +20,8 @@
     <!-- Needed so an unpackaged app still gets its resources (Vanta.pri) built and published. -->
     <EnableMsixTooling>true</EnableMsixTooling>
     <SelfContained>true</SelfContained>
+    <!-- The app is English only: skip the .NET / Windows App SDK translation folders. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
     <Version>0.2.1</Version>
     <Product>Vanta</Product>

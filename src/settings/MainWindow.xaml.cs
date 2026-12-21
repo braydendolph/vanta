@@ -19,7 +19,7 @@ public sealed partial class MainWindow : Window
         // Window material, accent and light/dark come from AppTheme (Appearance page); Mica until then.
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
-        if (Content is FrameworkElement root) root.ActualThemeChanged += (_, _) => Vanta.Services.AppTheme.UpdateCaptionButtons();
+        if (Content is FrameworkElement root) root.ActualThemeChanged += (_, _) => Vanta.Services.AppTheme.UpdateForActualTheme();
         SetTitleBar(AppTitleBar);
 
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "Vanta.ico");
