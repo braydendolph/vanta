@@ -211,6 +211,39 @@ namespace
         return TRUE;
     }
 
+    // Glass/Blur blur: ask DWM for the acrylic "transient window" backdrop from inside Explorer,
+    // since DWM may refuse this attribute when another process (the engine) sets it.
+    struct BackdropArgs { const TapState* state; bool release; };
+    BOOL CALLBACK SetTaskbarBackdrop(HWND hwnd, LPARAM lp)
+    {
+        wchar_t cls[64]{};
+        GetClassNameW(hwnd, cls, 64);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid != GetCurrentProcessId() || (wcscmp(cls, L"Shell_TrayWnd") != 0 && wcscmp(cls, L"Shell_SecondaryTrayWnd") != 0))
+            return TRUE;
+        const auto* a = reinterpret_cast<const BackdropArgs*>(lp);
+        int value = 0; // DWMSBT_AUTO
+        if (!a->release && a->state)
+        {
+            MONITORINFO mi{ sizeof(mi) };
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+            for (int i = 0; i < a->state->count && i < 8; ++i)
+            {
+                const TapBar& b = a->state->bars[i];
+                if (EqualRect(&b.monitor, &mi.rcMonitor))
+                {
+                    if (b.mode == TapGlass || b.mode == TapBlur) value = 3; // DWMSBT_TRANSIENTWINDOW
+                    break;
+                }
+            }
+        }
+        const HRESULT hr = DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &value, sizeof(value));
+        static int logged = 0;
+        if (logged < 12) { ++logged; TapLog(L"backdrop hwnd=%p type=%d hr=0x%08X", hwnd, value, static_cast<unsigned>(hr)); }
+        return TRUE;
+    }
+
     void RememberOurs(const Shape& shape, const wux::Media::Brush& brush)
     {
         std::lock_guard lock(g_lock);
@@ -713,11 +746,13 @@ namespace
             for (auto& st : strokes)
                 if (auto e = st.element.get()) { try { e.Opacity(1.0); } catch (...) {} }
             EnumWindows(SetTaskbarBorder, 1);
+            { BackdropArgs a{ nullptr, true }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
             ApplyDock(false, g_dockScale.load());
             return;
         }
 
         const TapState state = ReadState();
+        { BackdropArgs a{ &state, false }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
         ApplyDock(state.dock != 0, (std::clamp)(state.dockScale ? state.dockScale : 125, 110, 140));
         const bool border = state.border != 0;
         g_painting = true;
