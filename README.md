@@ -77,7 +77,7 @@ vanta/
 
 ## Building
 
-Every push is built on GitHub Actions (`.github/workflows/build.yml`). Pushing a tag like `v0.1.0` publishes a release.
+Every push is built on GitHub Actions (`.github/workflows/build.yml`). A commit on `main` whose message contains `[release]` publishes a release, tagged with the `<Version>` in `src/settings/Vanta.Settings.csproj`.
 
 To build locally you need Visual Studio 2022 with *Desktop development with C++*, the Windows SDK, CMake and the .NET 8 SDK:
 
