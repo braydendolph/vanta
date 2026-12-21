@@ -133,9 +133,12 @@ jobs:
 
       - name: Setup test (silent install, then uninstall)
         shell: pwsh
+        timeout-minutes: 8
         run: |
           Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process out/VantaSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          # -Wait would also wait for VantaEngine, which setup leaves running, so wait for setup alone.
+          $p = Start-Process out/VantaSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(180000)) { throw 'setup did not finish in 3 minutes' }
           if ($p.ExitCode) { throw "setup failed ($($p.ExitCode))" }
           $dest = "$env:LOCALAPPDATA\Programs\Vanta"
           $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Vanta.lnk'
@@ -144,7 +147,9 @@ jobs:
           Write-Host "Installed: $(Test-Path $dest\Vanta.exe); shortcut: $(Test-Path $lnk); engine running: $eng"
           if (-not (Test-Path $dest\Vanta.exe) -or -not (Test-Path $lnk) -or -not $eng) { throw "setup incomplete" }
           $u = Get-ChildItem $dest -Filter 'unins*.exe' | Select-Object -First 1
-          $q = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          $q = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $q.WaitForExit(180000)) { throw 'uninstall did not finish in 3 minutes' }
+          Start-Sleep 5
           Start-Sleep 3
           Write-Host "After uninstall - exe: $(Test-Path $dest\Vanta.exe); shortcut: $(Test-Path $lnk); engine: $([bool](Get-Process VantaEngine -ErrorAction SilentlyContinue))"
           if ((Test-Path $dest\Vanta.exe) -or (Test-Path $lnk)) { throw "uninstall left things behind" }
