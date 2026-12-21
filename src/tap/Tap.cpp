@@ -16,6 +16,7 @@
 #include <windows.h>
 #include <ocidl.h>
 #include <xamlOM.h>
+#undef GetCurrentTime  // clashes with C++/WinRT
 
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>

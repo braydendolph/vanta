@@ -32,12 +32,14 @@ jobs:
           Write-Host "Using $($dir.FullName)\cppwinrt"
 
       - name: Build engine and taskbar hook (C++)
+        id: cpp
         shell: pwsh
         run: |
           cmake -S src -B build -A x64 -DCPPWINRT_INCLUDE="${{ steps.sdk.outputs.cppwinrt }}"
           cmake --build build --config Release --parallel
 
       - name: Build settings app (WinUI 3)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: dotnet publish src/settings/Vanta.Settings.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained -o dist/Vanta
 

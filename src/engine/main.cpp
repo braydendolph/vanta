@@ -90,9 +90,9 @@ namespace
             const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
             const DWORD now = info->time;
             const bool quick = now - lastTime <= GetDoubleClickTime();
-            const bool near = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
+            const bool close = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
                               std::abs(info->pt.y - lastPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
-            if (quick && near)
+            if (quick && close)
             {
                 lastTime = 0;
                 if (!desktop::IconsVisible() && desktop::IsDesktopAt(info->pt))
