@@ -85,6 +85,9 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
+          # Non-default appearance, so the theme/accent/material code runs at start-up.
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Vanta" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\Vanta\config.ini" "[Appearance]`r`nTheme=light`r`nAccent=#7A3CFF`r`nBackdrop=solid`r`n" -Encoding Unicode
           $p = Start-Process dist/Vanta/Vanta.exe -PassThru
           Start-Sleep 12
           $p.Refresh()
@@ -93,6 +96,8 @@ jobs:
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue |
             Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | ForEach-Object { Write-Host $_.Message }
           Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Vanta.lnk'
+          Write-Host "Start menu shortcut created: $(Test-Path $lnk)"
           if (-not $alive -or -not $p.MainWindowTitle) { throw "The settings window didn't stay open" }
 
       - uses: actions/upload-artifact@v4

@@ -62,7 +62,7 @@
                             </Grid>
                             <Button.Flyout>
                                 <Flyout x:Name="CustomFlyout" Placement="Bottom">
-                                    <StackPanel Spacing="12" Width="300">
+                                    <StackPanel Spacing="12" Width="320">
                                         <TextBlock Text="Custom color" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                         <ColorPicker x:Name="Picker" IsAlphaEnabled="False" IsMoreButtonVisible="False"
                                                      IsColorSliderVisible="True" IsColorChannelTextInputVisible="False"
