@@ -20,6 +20,7 @@ add_executable(VantaEngine WIN32
     engine/Config.cpp
     engine/Taskbar.cpp
     engine/DesktopIcons.cpp
+    engine/DesktopFolders.cpp
     engine/TapInjector.cpp
     engine/Tray.cpp
     engine/engine.rc)

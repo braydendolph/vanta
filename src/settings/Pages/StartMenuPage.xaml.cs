@@ -25,6 +25,7 @@ public sealed partial class StartMenuPage : Page
         AccountSwitch.IsOn = Safe(() => WindowsTweaks.StartAccountNotices);
         TransparencySwitch.IsOn = Safe(() => WindowsTweaks.TransparencyEffects);
         AccentSwitch.IsOn = Safe(() => WindowsTweaks.AccentOnStartAndTaskbar);
+        LauncherSwitch.IsOn = VantaConfig.Load().LauncherShortcut;
         _loading = false;
     }
 
@@ -76,6 +77,31 @@ public sealed partial class StartMenuPage : Page
 
     private void Folders_Click(object sender, RoutedEventArgs e) =>
         WindowsTweaks.OpenSettingsPage("ms-settings:personalization-start-folders");
+
+    private void LauncherSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var cfg = VantaConfig.Load();
+        cfg.LauncherShortcut = LauncherSwitch.IsOn;
+        cfg.Save();
+        bool on = cfg.LauncherShortcut;
+        System.Threading.Tasks.Task.Run(() => Shortcuts.SyncLauncher(on));
+        Notice.Severity = InfoBarSeverity.Informational;
+        Notice.Message = on ? "Vanta Apps is in the Start menu. Right-click it there and pick Pin to taskbar."
+                            : "Vanta Apps was removed from the Start menu.";
+        Notice.IsOpen = true;
+    }
+
+    private void OpenLauncher_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                System.IO.Path.Combine(AppContext.BaseDirectory, "Vanta.exe"), "--launcher")
+            { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+        }
+        catch { }
+    }
 
     private void GoTaskbar_Click(object sender, RoutedEventArgs e) => App.Window?.NavigateTo("taskbar");
 

@@ -7,6 +7,7 @@
 
 #include "Common.h"
 #include "Config.h"
+#include "DesktopFolders.h"
 #include "DesktopIcons.h"
 #include "TapInjector.h"
 #include "Taskbar.h"
@@ -25,6 +26,7 @@ namespace
     constexpr UINT_PTR kTimerReapplySoon = 6; // the taskbar was just activated: re-assert right away
     constexpr int kHotkeyPeek = 1;
     constexpr UINT kMsgPeek = WM_APP + 2;     // posted by the mouse hook on a desktop double-click
+    constexpr UINT kMsgOpenFolder = WM_APP + 3; // posted by the mouse hook on a folder double-click
 
     HINSTANCE g_inst = nullptr;
     HWND g_wnd = nullptr;
@@ -100,25 +102,58 @@ namespace
     {
         static DWORD lastTime = 0;
         static POINT lastPt{};
-        if (code == HC_ACTION && wp == WM_LBUTTONDOWN)
+        static bool swallowUp = false;     // eat the button-up of a click we ate
+        static DWORD swallowedAt = 0;      // after a folder double-click, a quick third click is eaten too
+        static POINT swallowedPt{};
+        if (code != HC_ACTION) return CallNextHookEx(nullptr, code, wp, lp);
+
+        const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
+        if (wp == WM_LBUTTONUP && swallowUp)
         {
-            const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
-            const DWORD now = info->time;
-            const bool quick = lastTime != 0 && now - lastTime <= GetDoubleClickTime();
-            const bool close = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
-                              std::abs(info->pt.y - lastPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
-            if (quick && close)
+            swallowUp = false;
+            return 1;
+        }
+        if (wp != WM_LBUTTONDOWN) return CallNextHookEx(nullptr, code, wp, lp);
+
+        const DWORD now = info->time;
+        const DWORD dbl = GetDoubleClickTime();
+        auto closeTo = [](POINT a, POINT b) {
+            return std::abs(a.x - b.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
+                   std::abs(a.y - b.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
+        };
+
+        // Explorer saw only the first click of the folder double-click. Another quick click
+        // would complete a double-click for Explorer and open the folder there too.
+        if (swallowedAt && now - swallowedAt <= dbl && closeTo(info->pt, swallowedPt))
+        {
+            swallowedAt = now;
+            swallowUp = true;
+            return 1;
+        }
+        swallowedAt = 0;
+
+        const bool quick = lastTime != 0 && now - lastTime <= dbl;
+        if (quick && closeTo(info->pt, lastPt))
+        {
+            lastTime = 0;
+            // Folder first: a double-click on a folder icon opens Vanta's popup instead.
+            if (folders::FolderAt(info->pt))
             {
-                lastTime = 0;
-                if (desktop::IsDesktopWindowAt(info->pt))
-                    PostMessageW(g_wnd, kMsgPeek, static_cast<WPARAM>(static_cast<LONG>(info->pt.x)),
-                                 static_cast<LPARAM>(static_cast<LONG>(info->pt.y)));
+                swallowUp = true;
+                swallowedAt = now;
+                swallowedPt = info->pt;
+                PostMessageW(g_wnd, kMsgOpenFolder, 0, 0);
+                return 1;
             }
-            else
-            {
-                lastTime = now;
-                lastPt = info->pt;
-            }
+            if (desktop::IsDesktopWindowAt(info->pt))
+                PostMessageW(g_wnd, kMsgPeek, static_cast<WPARAM>(static_cast<LONG>(info->pt.x)),
+                             static_cast<LPARAM>(static_cast<LONG>(info->pt.y)));
+        }
+        else
+        {
+            lastTime = now;
+            lastPt = info->pt;
+            folders::NoteClick(info->pt);
         }
         return CallNextHookEx(nullptr, code, wp, lp);
     }
@@ -170,12 +205,10 @@ namespace
     }
 
     void StopMouseHook() { SetMouseHook(false); }
-    void StartMouseHook() { SetMouseHook(true); }
 
     void StopPeek()
     {
         if (g_hotkeyRegistered) { UnregisterHotKey(g_wnd, kHotkeyPeek); g_hotkeyRegistered = false; }
-        StopMouseHook();
         KillTimer(g_wnd, kTimerPeekHide);
     }
 
@@ -184,8 +217,6 @@ namespace
         StopPeek();
         if (g_cfg.peekKey)
             g_hotkeyRegistered = RegisterHotKey(g_wnd, kHotkeyPeek, g_cfg.peekModifiers | MOD_NOREPEAT, g_cfg.peekKey) != FALSE;
-        if (g_cfg.peekDoubleClick)
-            StartMouseHook();
     }
 
     void Peek()
@@ -287,6 +318,11 @@ namespace
         else EffectsOff();
 
         ApplyIcons();
+        folders::SetEnabled(g_cfg.folderGrids);
+        // One mouse hook serves both Peek's double-click and the folder popups.
+        // Re-installed on every reload: Windows can drop a low-level hook without telling us.
+        StopMouseHook();
+        if ((g_cfg.icons == IconMode::Peek && g_cfg.peekDoubleClick) || g_cfg.folderGrids) SetMouseHook(true);
     }
 
     void SetPaused(bool paused)
@@ -299,6 +335,8 @@ namespace
     {
         EffectsOff();
         StopPeek();
+        StopMouseHook();
+        folders::SetEnabled(false);
         if (restoreIcons && g_vantaHidIcons)
         {
             desktop::SetIconsVisible(true);
@@ -354,11 +392,15 @@ namespace
             if (wp == kHotkeyPeek) Peek();
             return 0;
 
+        case kMsgOpenFolder:
+            folders::OpenPending();
+            return 0;
+
         case kMsgPeek:
         {
             // Double-click on the desktop. With icons showing, only empty space counts, so
             // double-clicking an icon still just opens it.
-            if (g_cfg.icons != IconMode::Peek) return 0;
+            if (g_cfg.icons != IconMode::Peek || !g_cfg.peekDoubleClick) return 0;
             const POINT pt{ static_cast<LONG>(wp), static_cast<LONG>(lp) };
             if (desktop::IconsVisible() && !desktop::IsEmptyDesktopAt(pt)) return 0;
             Peek();

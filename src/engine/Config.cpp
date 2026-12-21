@@ -127,6 +127,7 @@ namespace vanta
         WritePrivateProfileStringW(L"Desktop", L"PeekKey", n(static_cast<int>(peekKey)).c_str(), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"PeekDoubleClick", b(peekDoubleClick), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"PeekSeconds", n(peekSeconds).c_str(), file.c_str());
+        WritePrivateProfileStringW(L"Desktop", L"FolderGrids", b(folderGrids), file.c_str());
     }
 
     void Config::Load()
@@ -163,5 +164,6 @@ namespace vanta
         if (peekSeconds < 0) peekSeconds = 0;
         if (peekSeconds > 0 && peekSeconds < 2) peekSeconds = 2;
         if (peekSeconds > 600) peekSeconds = 600;
+        folderGrids = ReadBool(file, L"Desktop", L"FolderGrids", def.folderGrids);
     }
 }
