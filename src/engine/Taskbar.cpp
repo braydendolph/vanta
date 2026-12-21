@@ -62,7 +62,17 @@ namespace vanta
         {
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd) || IsShellWindow(hwnd)) return false;
             const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            if (ex & WS_EX_TOOLWINDOW) return false;
+            // Tool windows and invisible click-through overlays (NVIDIA, Discord, game bars...) don't count.
+            if (ex & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) return false;
+            if (ex & WS_EX_LAYERED)
+            {
+                BYTE alpha = 255;
+                DWORD flags = 0;
+                if (GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags) && (flags & LWA_ALPHA) && alpha < 32) return false;
+            }
+            // Must be a window you could actually switch to: it has a title or a caption.
+            const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if (GetWindowTextLengthW(hwnd) == 0 && !(style & WS_CAPTION)) return false;
 
             HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
             if (!mon) return false;
@@ -99,7 +109,16 @@ namespace vanta
         {
             auto* result = reinterpret_cast<ScanResult*>(lp);
             HMONITOR mon = nullptr;
-            if (FillsMonitor(hwnd, &mon)) result->filled.push_back(mon);
+            if (FillsMonitor(hwnd, &mon))
+            {
+                result->filled.push_back(mon);
+                static HWND lastLogged = nullptr;
+                if (hwnd != lastLogged)
+                {
+                    lastLogged = hwnd;
+                    Log(L"fills monitor: class=%s process=%s", ClassNameOf(hwnd).c_str(), ProcessNameOfWindow(hwnd).c_str());
+                }
+            }
             return TRUE;
         }
 
