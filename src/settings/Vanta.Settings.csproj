@@ -23,7 +23,7 @@
     <!-- The app is English only: skip the .NET / Windows App SDK translation folders. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <Product>Vanta</Product>
     <Company>Brayden Dolph</Company>
     <Description>Vanta settings</Description>
