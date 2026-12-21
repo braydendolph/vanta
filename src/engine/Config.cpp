@@ -152,7 +152,7 @@ namespace vanta
         dock = ReadBool(file, L"Taskbar", L"DockHover", def.dock);
         dockScale = ReadInt(file, L"Taskbar", L"DockScale", def.dockScale);
         if (dockScale < 110) dockScale = 110;
-        if (dockScale > 150) dockScale = 150;
+        if (dockScale > 140) dockScale = 140;
 
         int iconMode = ReadInt(file, L"Desktop", L"Icons", static_cast<int>(def.icons));
         icons = (iconMode >= 0 && iconMode <= 2) ? static_cast<IconMode>(iconMode) : def.icons;

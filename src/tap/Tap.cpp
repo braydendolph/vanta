@@ -220,23 +220,25 @@ namespace
 
         // Only while the dock is on.
         bool hooked = false;
-        wux::Input::PointerEventHandler onEnter{ nullptr }, onLeave{ nullptr };
+        // Boxed once, so RemoveHandler gets the very object AddHandler did.
+        winrt::Windows::Foundation::IInspectable onEnter{ nullptr }, onLeave{ nullptr };
         bool hovered = false;
         double current = 1.0;
         winrt::weak_ref<wux::UIElement> target;                // element we scale
         wux::Media::ScaleTransform scale{ nullptr };
         wux::Media::Transform originalTransform{ nullptr };
         winrt::Windows::Foundation::Point originalOrigin{};
-        wux::Media::Animation::Storyboard story{ nullptr };
+        wux::Media::Animation::Storyboard story{ nullptr };      // one per button, retargeted
+        wux::Media::Animation::DoubleAnimation animX{ nullptr }, animY{ nullptr };
         winrt::weak_ref<wux::UIElement> highlight;
-        double highlightOpacity = 1.0;
+        winrt::Windows::Foundation::IInspectable highlightLocal{ nullptr };   // its local Opacity (or UnsetValue)
         bool highlightHidden = false;
         winrt::Windows::System::DispatcherQueueTimer restoreTimer{ nullptr };
     };
 
     std::vector<std::shared_ptr<DockButton>> g_dock;   // guarded by g_lock
     std::atomic<bool> g_dockOn{ false };
-    std::atomic<int> g_dockScale{ 130 };
+    std::atomic<int> g_dockScale{ 125 };
     std::atomic<int> g_dockDumps{ 0 };
 
     std::vector<std::shared_ptr<DockButton>> DockSnapshot()
@@ -309,6 +311,8 @@ namespace
         b.target = winrt::make_weak(target);
         b.current = 1.0;
         b.story = nullptr;
+        b.animX = nullptr;
+        b.animY = nullptr;
         return true;
     }
 
@@ -319,23 +323,33 @@ namespace
         if (std::fabs(to - b.current) < 0.001) return;
         b.current = to;
 
-        const auto duration = wux::DurationHelper::FromTimeSpan(std::chrono::milliseconds(120));
-        Storyboard story;
-        for (const wchar_t* prop : { L"ScaleX", L"ScaleY" })
+        if (!b.story)
         {
-            DoubleAnimation anim;
-            anim.To(winrt::Windows::Foundation::IReference<double>(to));
-            anim.Duration(duration);
-            CubicEase ease;
-            ease.EasingMode(EasingMode::EaseOut);
-            anim.EasingFunction(ease);
-            Storyboard::SetTarget(anim, b.scale);
-            Storyboard::SetTargetProperty(anim, prop);
-            story.Children().Append(anim);
+            b.story = Storyboard();
+            for (auto* slot : { &b.animX, &b.animY })
+            {
+                DoubleAnimation anim;
+                anim.Duration(wux::DurationHelper::FromTimeSpan(std::chrono::milliseconds(120)));
+                CubicEase ease;
+                ease.EasingMode(EasingMode::EaseOut);
+                anim.EasingFunction(ease);
+                Storyboard::SetTarget(anim, b.scale);
+                Storyboard::SetTargetProperty(anim, slot == &b.animX ? L"ScaleX" : L"ScaleY");
+                b.story.Children().Append(anim);
+                *slot = anim;
+            }
         }
-        // A new storyboard takes over from the current animated value, so a retarget mid-way is smooth.
-        story.Begin();
-        b.story = story;
+        else
+        {
+            // Retarget mid-way: start from where the icon is now, not from the old base value.
+            const double x = b.scale.ScaleX(), y = b.scale.ScaleY();
+            b.story.Stop();
+            b.scale.ScaleX(x);
+            b.scale.ScaleY(y);
+        }
+        b.animX.To(winrt::Windows::Foundation::IReference<double>(to));
+        b.animY.To(winrt::Windows::Foundation::IReference<double>(to));
+        b.story.Begin();
     }
 
     void HideHighlight(DockButton& b, const wux::FrameworkElement& button)
@@ -349,7 +363,7 @@ namespace
             if (!hl) return;
             b.highlight = winrt::make_weak(hl);
         }
-        b.highlightOpacity = hl.Opacity();
+        b.highlightLocal = hl.ReadLocalValue(wux::UIElement::OpacityProperty());
         hl.Opacity(0.0);
         b.highlightHidden = true;
     }
@@ -359,7 +373,15 @@ namespace
         if (b.restoreTimer) b.restoreTimer.Stop();
         if (!b.highlightHidden) return;
         b.highlightHidden = false;
-        if (auto hl = b.highlight.get()) hl.Opacity(b.highlightOpacity);
+        if (auto hl = b.highlight.get())
+        {
+            // Put back exactly what was there: no local value, or the one Explorer had set.
+            if (!b.highlightLocal || b.highlightLocal == wux::DependencyProperty::UnsetValue())
+                hl.ClearValue(wux::UIElement::OpacityProperty());
+            else
+                hl.SetValue(wux::UIElement::OpacityProperty(), b.highlightLocal);
+        }
+        b.highlightLocal = nullptr;
     }
 
     // Recompute the scale of every button on the same taskbar as `anchor`.
@@ -473,13 +495,15 @@ namespace
         auto el = b->button.get();
         if (!el) return;
         std::weak_ptr<DockButton> weak = b;
-        b->onEnter = [weak](auto&&, auto&&) { if (auto self = weak.lock()) OnDockEnter(self); };
-        b->onLeave = [weak](auto&&, wux::Input::PointerRoutedEventArgs const& args) { if (auto self = weak.lock()) OnDockExit(self, args); };
+        b->onEnter = winrt::box_value(wux::Input::PointerEventHandler(
+            [weak](auto&&, auto&&) { if (auto self = weak.lock()) OnDockEnter(self); }));
+        b->onLeave = winrt::box_value(wux::Input::PointerEventHandler(
+            [weak](auto&&, wux::Input::PointerRoutedEventArgs const& args) { if (auto self = weak.lock()) OnDockExit(self, args); }));
         // handledEventsToo: the button's own template may mark pointer events handled.
-        el.AddHandler(wux::UIElement::PointerEnteredEvent(), winrt::box_value(b->onEnter), true);
-        el.AddHandler(wux::UIElement::PointerExitedEvent(), winrt::box_value(b->onLeave), true);
-        el.AddHandler(wux::UIElement::PointerCanceledEvent(), winrt::box_value(b->onLeave), true);
-        el.AddHandler(wux::UIElement::PointerCaptureLostEvent(), winrt::box_value(b->onLeave), true);
+        el.AddHandler(wux::UIElement::PointerEnteredEvent(), b->onEnter, true);
+        el.AddHandler(wux::UIElement::PointerExitedEvent(), b->onLeave, true);
+        el.AddHandler(wux::UIElement::PointerCanceledEvent(), b->onLeave, true);
+        el.AddHandler(wux::UIElement::PointerCaptureLostEvent(), b->onLeave, true);
         b->hooked = true;
         b->hovered = false;
     }
@@ -493,10 +517,10 @@ namespace
         {
             try
             {
-                el.RemoveHandler(wux::UIElement::PointerEnteredEvent(), winrt::box_value(b.onEnter));
-                el.RemoveHandler(wux::UIElement::PointerExitedEvent(), winrt::box_value(b.onLeave));
-                el.RemoveHandler(wux::UIElement::PointerCanceledEvent(), winrt::box_value(b.onLeave));
-                el.RemoveHandler(wux::UIElement::PointerCaptureLostEvent(), winrt::box_value(b.onLeave));
+                el.RemoveHandler(wux::UIElement::PointerEnteredEvent(), b.onEnter);
+                el.RemoveHandler(wux::UIElement::PointerExitedEvent(), b.onLeave);
+                el.RemoveHandler(wux::UIElement::PointerCanceledEvent(), b.onLeave);
+                el.RemoveHandler(wux::UIElement::PointerCaptureLostEvent(), b.onLeave);
             }
             catch (...) {}
         }
@@ -504,6 +528,8 @@ namespace
         b.onLeave = nullptr;
         try { if (b.story) b.story.Stop(); } catch (...) {}
         b.story = nullptr;
+        b.animX = nullptr;
+        b.animY = nullptr;
         if (auto t = b.target.get())
         {
             try
@@ -577,7 +603,9 @@ namespace
             for (auto it = g_dock.begin(); it != g_dock.end(); ++it)
                 if ((*it)->handle == handle) { gone = *it; g_dock.erase(it); break; }
         }
-        if (gone && gone->dq && gone->dq.HasThreadAccess()) { try { UnhookButton(*gone); } catch (...) {} }
+        if (!gone || !gone->dq) return;
+        if (gone->dq.HasThreadAccess()) { try { UnhookButton(*gone); } catch (...) {} }
+        else gone->dq.TryEnqueue([gone] { try { UnhookButton(*gone); } catch (...) {} });
     }
 
     // Runs on Explorer's UI thread.
@@ -605,7 +633,7 @@ namespace
         }
 
         const TapState state = ReadState();
-        ApplyDock(state.dock != 0, (std::clamp)(state.dockScale ? state.dockScale : 130, 110, 150));
+        ApplyDock(state.dock != 0, (std::clamp)(state.dockScale ? state.dockScale : 125, 110, 140));
         const bool border = state.border != 0;
         for (auto& f : fills)
         {

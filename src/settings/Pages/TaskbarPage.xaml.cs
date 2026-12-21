@@ -33,7 +33,7 @@ public sealed partial class TaskbarPage : Page
         StartStateSwitch.IsOn = cfg.StartState;
         BorderSwitch.IsOn = cfg.Border;
         DockSwitch.IsOn = cfg.DockHover;
-        DockSizeSlider.Value = Math.Clamp(cfg.DockScale, 110, 150);
+        DockSizeSlider.Value = Math.Clamp(cfg.DockScale, 110, 140);
 
         AutoHideSwitch.IsOn = Safe(() => WindowsTweaks.AutoHide);
         AlignBox.SelectedIndex = Math.Clamp(Safe(() => WindowsTweaks.Alignment), 0, 1);
