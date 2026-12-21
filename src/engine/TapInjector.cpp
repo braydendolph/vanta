@@ -91,10 +91,15 @@ namespace vanta::tap
         auto init = reinterpret_cast<InitializeXamlDiagnosticsExFn>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
         if (!init) { Log(L"tap::Attach: InitializeXamlDiagnosticsEx not found"); return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND); }
 
-        // Each connection needs its own endpoint name.
-        wchar_t endpoint[64];
-        swprintf_s(endpoint, L"VantaDiagConnection%lu", GetTickCount());
-        HRESULT hr = init(endpoint, pid, nullptr, dll.c_str(), CLSID_VantaTap, nullptr);
+        // XAML only answers on its standard diagnostics endpoint name. Explorer's XAML can also
+        // report "not found" for a while after it starts, so retry briefly here as well.
+        HRESULT hr = E_FAIL;
+        for (int i = 0; i < 10; ++i)
+        {
+            hr = init(L"VisualDiagConnection1", pid, L"", dll.c_str(), CLSID_VantaTap, L"");
+            if (hr != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) break;
+            Sleep(300);
+        }
         Log(L"tap::Attach InitializeXamlDiagnosticsEx(pid=%lu, %s) = 0x%08X", pid, dll.c_str(), static_cast<unsigned>(hr));
         return hr;
     }

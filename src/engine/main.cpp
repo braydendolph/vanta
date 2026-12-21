@@ -176,9 +176,10 @@ namespace
         HRESULT hr = tap::Attach();
         if (FAILED(hr)) Log(L"TAP attach try %d failed: 0x%08X", g_tapTries + 1, static_cast<unsigned>(hr));
         if (FAILED(hr) && ++g_tapTries < 15)
-            SetTimer(g_wnd, kTimerTapRetry, 2000, nullptr);
+            SetTimer(g_wnd, kTimerTapRetry, 3000, nullptr);
         else
             KillTimer(g_wnd, kTimerTapRetry);
+        if (SUCCEEDED(hr)) Log(L"TAP attached");
     }
 
     void EffectsOn()
