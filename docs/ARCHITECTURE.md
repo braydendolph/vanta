@@ -34,7 +34,8 @@
   - *Clear* is `ACCENT_ENABLE_TRANSPARENTGRADIENT` with zero alpha.
   - *Glass* is acrylic with a near-zero tint: practically clear, with a faint blur.
   - *Tint* is the same accent as *Clear*, with a color.
-  - *Blur* is `ACCENT_ENABLE_ACRYLICBLURBEHIND` with a light tint. Windows 10 and Windows 11 build 22000 use `ACCENT_ENABLE_BLURBEHIND` instead.
+  - *Blur* is `ACCENT_ENABLE_ACRYLICBLURBEHIND` (Windows 10 and build 22000: `ACCENT_ENABLE_BLURBEHIND`) plus, from 22H2, DWM's transient-window system backdrop. That backdrop ignores the accent's tint, so with the hook loaded the tint (color and strength) is painted by the hook as a see-through XAML layer over the blur, and the accent carries none.
+  - *Border off* hides `BackgroundStroke` (opacity 0 and collapsed, put back if Explorer's visual states show it again) and the DWM window outline.
 - **Self-healing.**
   - Explorer can reset the accent, so the last look is re-applied every second. That's one cheap call per taskbar.
   - On `TaskbarCreated` (Explorer restarted), the engine reloads everything.
@@ -78,11 +79,11 @@ TrayIcon=1
 Enabled=1
 DesktopMode=clear      ; clear | glass | blur | tint
 DesktopColor=#00000000 ; #AARRGGBB
-MaximizedMode=glass
-MaximizedColor=#00000000
+MaximizedMode=blur
+MaximizedColor=#26101418
 StartState=1
-StartMode=blur
-StartColor=#33101418
+StartMode=clear
+StartColor=#00000000
 DockHover=0            ; app icons grow under the pointer (hook)
 DockScale=125          ; hovered icon size in percent, 110..140
 

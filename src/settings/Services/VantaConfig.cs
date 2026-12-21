@@ -39,7 +39,7 @@ public sealed class VantaConfig
     public Look Desktop { get; set; } = new(LookMode.Clear, 0x00000000);
     // Fresh installs: Clear everywhere except behind maximized apps, where a soft blur keeps icons readable.
     // Keep in step with src/engine/Config.h.
-    public Look Maximized { get; set; } = new(LookMode.Blur, 0x26202020);
+    public Look Maximized { get; set; } = new(LookMode.Blur, 0x26101418);
     public bool StartState { get; set; } = true;
     public bool Border { get; set; }
     public Look Start { get; set; } = new(LookMode.Clear, 0x00000000);

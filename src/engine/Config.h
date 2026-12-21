@@ -27,7 +27,7 @@ namespace vanta
         Look desktop{ LookMode::Clear, 0x00000000 };
         // Fresh installs: Clear everywhere except behind maximized apps (soft blur, 15 % tint).
         // Keep in step with src/settings/Services/VantaConfig.cs.
-        Look maximized{ LookMode::Blur, 0x26202020 };
+        Look maximized{ LookMode::Blur, 0x26101418 };
         bool startState = true;
         bool border = false;          // thin line along the taskbar's top edge
         Look start{ LookMode::Clear, 0x00000000 };
