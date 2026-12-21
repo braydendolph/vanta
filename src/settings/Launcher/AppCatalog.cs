@@ -22,37 +22,79 @@ public static class AppCatalog
 {
     private static readonly string[] HiddenExtensions = { ".lnk", ".url", ".appref-ms" };
 
+    // Icons already made in this process (it stays warm between popups), by path and pixel size.
+    // Only touched on the UI thread.
+    private static readonly Dictionary<string, WriteableBitmap> IconCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string CacheKey(AppEntry e, int px) => px + "|" + e.ShellPath;
+
     /// <summary>
     /// Runs <paramref name="list"/> on a background STA thread, hands the entries to
-    /// <paramref name="ready"/> on the UI thread, then fills in icons one at a time.
+    /// <paramref name="ready"/> on the UI thread (with any cached icons already set), then
+    /// fills in the missing icons one at a time.
     /// </summary>
     public static void LoadAsync(DispatcherQueue ui, Func<List<AppEntry>> list, Action<List<AppEntry>> ready, int iconPixels)
     {
-        var t = new Thread(() =>
+        var cached = new HashSet<string>(IconCache.Keys, StringComparer.OrdinalIgnoreCase);
+        StartStaThread(() =>
         {
             List<AppEntry> entries;
             try { entries = list(); }
             catch { entries = new(); }
-            ui.TryEnqueue(() => ready(entries));
-
-            foreach (var e in entries)
+            ui.TryEnqueue(() =>
             {
-                (byte[] Pixels, int Width, int Height)? px = null;
-                try
+                ApplyCached(entries, iconPixels);
+                ready(entries);
+            });
+            Extract(ui, entries, iconPixels, cached);
+        });
+    }
+
+    /// <summary>Sets cached icons right away and loads the rest in the background.</summary>
+    public static void LoadIcons(DispatcherQueue ui, List<AppEntry> entries, int iconPixels)
+    {
+        ApplyCached(entries, iconPixels);
+        var missing = entries.FindAll(e => e.Icon is null);
+        if (missing.Count == 0) return;
+        StartStaThread(() => Extract(ui, missing, iconPixels, null));
+    }
+
+    private static void ApplyCached(List<AppEntry> entries, int px)
+    {
+        foreach (var e in entries)
+            if (e.Icon is null && IconCache.TryGetValue(CacheKey(e, px), out var bmp)) e.Icon = bmp;
+    }
+
+    private static void Extract(DispatcherQueue ui, List<AppEntry> entries, int px, HashSet<string>? skip)
+    {
+        foreach (var e in entries)
+        {
+            var key = CacheKey(e, px);
+            if (skip is not null && skip.Contains(key)) continue;
+            (byte[] Pixels, int Width, int Height)? icon = null;
+            try
+            {
+                var item = ItemFromPath(e.ShellPath);
+                if (item is not null)
                 {
-                    var item = ItemFromPath(e.ShellPath);
-                    if (item is not null)
-                    {
-                        px = Icon(item, iconPixels);
-                        Marshal.ReleaseComObject(item);
-                    }
+                    icon = Icon(item, px);
+                    Marshal.ReleaseComObject(item);
                 }
-                catch { }
-                if (px is { } p)
-                    ui.TryEnqueue(() => e.Icon = ToBitmap(p.Pixels, p.Width, p.Height));
             }
-        })
-        { IsBackground = true, Name = "Vanta icons" };
+            catch { }
+            if (icon is { } p)
+                ui.TryEnqueue(() =>
+                {
+                    var bmp = ToBitmap(p.Pixels, p.Width, p.Height);
+                    IconCache[key] = bmp;
+                    e.Icon = bmp;
+                });
+        }
+    }
+
+    private static void StartStaThread(Action work)
+    {
+        var t = new Thread(() => work()) { IsBackground = true, Name = "Vanta icons" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
     }

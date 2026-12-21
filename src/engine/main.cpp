@@ -27,6 +27,7 @@ namespace
     constexpr int kHotkeyPeek = 1;
     constexpr UINT kMsgPeek = WM_APP + 2;     // posted by the mouse hook on a desktop double-click
     constexpr UINT kMsgOpenFolder = WM_APP + 3; // posted by the mouse hook on a folder double-click
+    constexpr UINT kMsgWarmFolder = WM_APP + 4; // posted by the mouse hook when a folder icon is clicked once
 
     HINSTANCE g_inst = nullptr;
     HWND g_wnd = nullptr;
@@ -153,7 +154,7 @@ namespace
         {
             lastTime = now;
             lastPt = info->pt;
-            folders::NoteClick(info->pt);
+            if (folders::NoteClick(info->pt)) PostMessageW(g_wnd, kMsgWarmFolder, 0, 0);
         }
         return CallNextHookEx(nullptr, code, wp, lp);
     }
@@ -390,6 +391,10 @@ namespace
 
         case WM_HOTKEY:
             if (wp == kHotkeyPeek) Peek();
+            return 0;
+
+        case kMsgWarmFolder:
+            folders::Prewarm();
             return 0;
 
         case kMsgOpenFolder:

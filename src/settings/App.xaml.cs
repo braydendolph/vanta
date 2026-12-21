@@ -34,17 +34,21 @@ public partial class App : Application
         }
 
         // Vanta.exe --folder "<path>" [--at l,t,r,b]: a desktop folder as an icon grid (started by the engine).
+        // (Program.Main already handed it to a waiting popup if there was one.)
         if (Value(cmd, "--folder") is { } folder && System.IO.Directory.Exists(folder))
         {
-            var at = Value(cmd, "--at");
-            if (FolderWindow.TryHandOff(folder, at))   // a popup process is already waiting
-            {
-                Exit();
-                return;
-            }
             var win = new FolderWindow();
             _popup = win;
-            win.Open(folder, FolderWindow.ParseRect(at));
+            win.Open(folder, FolderWindow.ParseRect(Value(cmd, "--at")));
+            return;
+        }
+
+        // Vanta.exe --folder-warm: start the popup process hidden, ready for the next folder.
+        if (Has(cmd, "--folder-warm"))
+        {
+            var win = new FolderWindow();
+            _popup = win;
+            win.Warm();
             return;
         }
 
@@ -72,16 +76,9 @@ public partial class App : Application
     {
         SetCurrentProcessExplicitAppUserModelIDSafe(Shortcuts.LauncherAppId);
 
-        // A second launch while it's open (or right after a taskbar click closed it) acts as a toggle.
+        // Program.Main hands a second launch to the running launcher; this guards the start-up race.
         _single = new Mutex(true, @"Local\Vanta.Launcher", out bool first);
         if (!first)
-        {
-            var other = FindWindowW("WinUIDesktopWin32WindowClass", "Vanta Apps");
-            if (other != IntPtr.Zero) PostMessageW(other, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
-            Exit();
-            return;
-        }
-        if (Toggle.JustClosedByTaskbarClick())
         {
             Exit();
             return;

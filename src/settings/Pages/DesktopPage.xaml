@@ -59,51 +59,17 @@
             <!-- Folders as app grids -->
             <TextBlock Text="Folders" Style="{StaticResource SectionHeader}"/>
             <c:SettingCard Header="Open desktop folders as app grids" Glyph="&#xE8B7;"
-                           Description="Double-click a folder on the desktop to see its apps in a small popup, like on a Mac. File Explorer is one click away in it.">
+                           Description="Double-click a folder on the desktop to see its apps in a glass popup, like on a Mac. File Explorer is one click away in its corner.">
                 <ToggleSwitch x:Name="FolderGridSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="FolderSetting_Changed"/>
             </c:SettingCard>
             <StackPanel x:Name="FolderLookPanel">
-                <c:SettingCard Header="Icons per row" Glyph="&#xE80A;">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Slider x:Name="ColumnsSlider" Width="180" Minimum="3" Maximum="8" StepFrequency="1" ValueChanged="FolderSlider_Changed"/>
-                        <TextBlock x:Name="ColumnsText" Width="64" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </c:SettingCard>
-                <c:SettingCard Header="Icon size" Glyph="&#xE8B3;">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Slider x:Name="IconSizeSlider" Width="180" Minimum="32" Maximum="96" StepFrequency="8" ValueChanged="FolderSlider_Changed"/>
-                        <TextBlock x:Name="IconSizeText" Width="64" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </c:SettingCard>
-                <c:SettingCard Header="Blur" Glyph="&#xE790;" Description="Frosted hides what's behind; Light lets more of the wallpaper through.">
-                    <ComboBox x:Name="BlurBox" MinWidth="140" SelectionChanged="FolderSetting_Changed">
-                        <ComboBoxItem Content="Frosted"/>
+                <c:SettingCard Header="Glass" Glyph="&#xE790;" Description="The popup is frosted glass with rounded corners, like a folder on a Mac. Pick dark or light glass.">
+                    <ComboBox x:Name="GlassBox" MinWidth="140" SelectionChanged="FolderSetting_Changed">
+                        <ComboBoxItem Content="Dark"/>
                         <ComboBoxItem Content="Light"/>
                     </ComboBox>
                 </c:SettingCard>
-                <Border Style="{StaticResource Card}" Margin="0,0,0,4">
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="Tint" Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <StackPanel x:Name="FolderSwatches" Orientation="Horizontal" Spacing="8"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <Grid>
-                                <TextBlock Text="Strength" Style="{StaticResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock x:Name="TintText" HorizontalAlignment="Right" Style="{StaticResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            </Grid>
-                            <Slider x:Name="TintSlider" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="FolderSlider_Changed"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-                <c:SettingCard Header="Try it" Glyph="&#xE768;" Description="Opens one of your desktop folders with these settings.">
+                <c:SettingCard Header="Try it" Glyph="&#xE768;" Description="Opens one of your desktop folders.">
                     <Button x:Name="TryFolderButton" Content="Preview" Click="TryFolder_Click"/>
                 </c:SettingCard>
             </StackPanel>

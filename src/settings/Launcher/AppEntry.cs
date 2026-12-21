@@ -21,10 +21,6 @@ public sealed class AppEntry : INotifyPropertyChanged
 
     public string ShellPath => ViaAppsFolder ? @"shell:AppsFolder\" + Target : Target;
 
-    // Sizes come from the window (launcher or folder look settings).
-    public double IconSize { get; set; } = 64;
-    public double CellWidth { get; set; } = 120;
-
     private ImageSource? _icon;
     public ImageSource? Icon
     {

@@ -13,6 +13,8 @@
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <!-- Program.cs is the entry point: it wakes a waiting popup before the UI framework starts. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
 
     <!-- Unpackaged, portable: everything ships in one folder, nothing to install first. -->
     <WindowsPackageType>None</WindowsPackageType>

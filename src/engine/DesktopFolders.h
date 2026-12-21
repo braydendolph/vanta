@@ -13,7 +13,12 @@ namespace vanta::folders
 
     // Mouse hook thread, first click of a possible double-click. Cheap: if the click is on the
     // desktop icons and the cache is older than 2 s, a thread-pool refresh is queued.
-    void NoteClick(POINT pt);
+    // Returns true when the click is on a (cached) folder icon.
+    bool NoteClick(POINT pt);
+
+    // Main thread: start a hidden popup process ahead of time (Vanta.exe --folder-warm) if none
+    // is waiting, so opening a folder is instant.
+    void Prewarm();
 
     // Mouse hook thread, second click. Lock-free-ish and local only: true when a folder icon
     // (icon + label, not the gap around it) is under pt; that folder is kept for OpenPending.

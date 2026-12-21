@@ -6,18 +6,8 @@ namespace Vanta.Services;
 
 public enum LookMode { Clear, Blur, Tint, Glass }
 public enum IconMode { Show = 0, QuickHide = 1, Peek = 2 }
-public enum FolderBlur { Frosted, Light }
-
-/// <summary>How the desktop folder popup looks.</summary>
-public sealed class FolderLook
-{
-    public int Columns { get; set; } = 4;          // icons per row, 3-8
-    public int MaxRows { get; set; } = 4;          // more than this scrolls
-    public int IconSize { get; set; } = 56;        // 32-96 DIPs
-    public FolderBlur Blur { get; set; } = FolderBlur.Frosted;
-    /// <summary>0xAARRGGBB; alpha is the tint strength.</summary>
-    public uint Tint { get; set; } = 0x66101418;
-}
+/// <summary>The desktop folder popup's glass: dark (default) or light, like macOS.</summary>
+public enum FolderGlass { Dark, Light }
 
 /// <summary>How the taskbar looks in one situation.</summary>
 public sealed class Look
@@ -63,7 +53,7 @@ public sealed class VantaConfig
     public bool PeekDoubleClick { get; set; } = true;
     public int PeekSeconds { get; set; } = 10;
     public bool FolderGrids { get; set; }
-    public FolderLook Folders { get; set; } = new();
+    public FolderGlass FolderGlass { get; set; } = FolderGlass.Dark;
 
     // [Launcher]
     public bool LauncherShortcut { get; set; } = true;
@@ -153,11 +143,14 @@ public sealed class VantaConfig
         var ps = Int(ini, "Desktop", "PeekSeconds", c.PeekSeconds);
         c.PeekSeconds = ps <= 0 ? 0 : Math.Clamp(ps, 2, 600);
         c.FolderGrids = Bool(ini, "Desktop", "FolderGrids", c.FolderGrids);
-        c.Folders.Columns = Math.Clamp(Int(ini, "Folders", "Columns", c.Folders.Columns), 3, 8);
-        c.Folders.MaxRows = Math.Clamp(Int(ini, "Folders", "MaxRows", c.Folders.MaxRows), 2, 8);
-        c.Folders.IconSize = Math.Clamp(Int(ini, "Folders", "IconSize", c.Folders.IconSize), 32, 96);
-        c.Folders.Blur = ini.Get("Folders", "Blur", "").Equals("light", StringComparison.OrdinalIgnoreCase) ? FolderBlur.Light : FolderBlur.Frosted;
-        c.Folders.Tint = Color(ini, "Folders", "Tint", c.Folders.Tint);
+        var glass = ini.Get("Folders", "Glass", "");
+        if (glass.Length == 0)
+        {
+            // From 0.3.x: a near-white tint meant a light look.
+            var tint = Color(ini, "Folders", "Tint", 0x66101418);
+            glass = ((tint >> 16) & 0xFF) > 0xC0 && ((tint >> 8) & 0xFF) > 0xC0 && (tint & 0xFF) > 0xC0 ? "light" : "dark";
+        }
+        c.FolderGlass = glass.Equals("light", StringComparison.OrdinalIgnoreCase) ? FolderGlass.Light : FolderGlass.Dark;
 
         c.LauncherShortcut = Bool(ini, "Launcher", "StartMenuShortcut", c.LauncherShortcut);
         return c;
@@ -187,11 +180,9 @@ public sealed class VantaConfig
         ini.Set("Desktop", "PeekSeconds", PeekSeconds.ToString(CultureInfo.InvariantCulture));
         ini.Set("Desktop", "FolderGrids", B(FolderGrids));
 
-        ini.Set("Folders", "Columns", Folders.Columns.ToString(CultureInfo.InvariantCulture));
-        ini.Set("Folders", "MaxRows", Folders.MaxRows.ToString(CultureInfo.InvariantCulture));
-        ini.Set("Folders", "IconSize", Folders.IconSize.ToString(CultureInfo.InvariantCulture));
-        ini.Set("Folders", "Blur", Folders.Blur == FolderBlur.Light ? "light" : "frosted");
-        ini.Set("Folders", "Tint", "#" + Folders.Tint.ToString("X8", CultureInfo.InvariantCulture));
+        ini.Set("Folders", "Glass", FolderGlass == FolderGlass.Light ? "light" : "dark");
+        // Sizes are fixed now (Apple-like); drop the old per-user size and tint keys.
+        foreach (var old in new[] { "Columns", "MaxRows", "IconSize", "Blur", "Tint" }) ini.Remove("Folders", old);
 
         ini.Set("Launcher", "StartMenuShortcut", B(LauncherShortcut));
 

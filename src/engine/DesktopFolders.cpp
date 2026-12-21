@@ -169,10 +169,37 @@ namespace vanta::folders
 
     bool Enabled() { return g_enabled; }
 
-    void NoteClick(POINT pt)
+    bool NoteClick(POINT pt)
     {
-        if (!g_enabled || GetTickCount64() - g_builtAt < kStaleMs) return;
-        if (IsDesktopListAt(pt)) QueueRefresh();
+        if (!g_enabled || !IsDesktopListAt(pt)) return false;
+        if (GetTickCount64() - g_builtAt >= kStaleMs) QueueRefresh();
+        bool onFolder = false;
+        AcquireSRWLockShared(&g_lock);
+        for (const auto& c : g_cells)
+            if (PtInRect(&c.rect, pt)) { onFolder = true; break; }
+        ReleaseSRWLockShared(&g_lock);
+        return onFolder;
+    }
+
+    void Prewarm()
+    {
+        // A folder was just selected: if no popup process is waiting, start one hidden now, so
+        // the double-click that likely follows (or the next one) opens it instantly.
+        static ULONGLONG lastStart = 0;
+        if (!g_enabled || FindWindowW(kPopupClass, kPopupTitle)) return;
+        const ULONGLONG now = GetTickCount64();
+        if (lastStart && now - lastStart < 15000) return;
+        lastStart = now;
+        const std::wstring exe = ExeDir() + L"Vanta.exe";
+        std::wstring cmd = L"\"" + exe + L"\" --folder-warm";
+        STARTUPINFOW si{ sizeof(si) };
+        PROCESS_INFORMATION pi{};
+        const std::wstring dir = ExeDir();
+        if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi))
+        {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
     }
 
     bool FolderAt(POINT pt)

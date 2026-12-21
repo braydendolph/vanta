@@ -73,6 +73,12 @@ public sealed class Ini
         keys.Add((key, value));
     }
 
+    public void Remove(string section, string key)
+    {
+        var keys = SectionKeys(section, create: false);
+        keys?.RemoveAll(k => string.Equals(k.Key, key, StringComparison.OrdinalIgnoreCase));
+    }
+
     public void Save(string path)
     {
         var sb = new StringBuilder();

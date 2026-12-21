@@ -61,7 +61,8 @@ A watcher thread waits on the engine's `Local\Vanta.Tap.Hold` mutex. When the mu
 ## Vanta Apps and folder popups
 
 - `Vanta.exe --launcher` opens **Vanta Apps**, a Launchpad-style overlay listing `shell:AppsFolder` (Start's All apps) plus desktop shortcuts, with search. It is its own short-lived process; a Start menu shortcut `Vanta Apps` (own icon and AppUserModelID, so it can be pinned) is kept in sync by the settings app.
-- **Folders as app grids:** the engine's single low-level mouse hook (the same one Peek uses) handles it. On a first click on the desktop icons, if the cache is older than 2 s, a thread-pool job reads every icon's name and exact bounds (icon + label) through Active Accessibility and keeps the real folders. If the second click of a double-click lands inside a cached folder rect, the hook swallows it (plus a quick third click, so Explorer never sees a double-click) and posts to the main thread. The main thread hands the request to a waiting popup process by `WM_COPYDATA`, or starts `Vanta.exe --folder "<path>" --at l,t,r,b`. A popup hides when dismissed and exits after 30 s idle.
+- **Folders as app grids:** the engine's single low-level mouse hook (the same one Peek uses) handles it. On a first click on the desktop icons, if the cache is older than 2 s, a thread-pool job reads every icon's name and exact bounds (icon + label) through Active Accessibility and keeps the real folders. If the second click of a double-click lands inside a cached folder rect, the hook swallows it (plus a quick third click, so Explorer never sees a double-click) and posts to the main thread. The main thread hands the request to a waiting popup process by `WM_COPYDATA`, or starts `Vanta.exe --folder "<path>" --at l,t,r,b`. A popup hides when dismissed (memory trimmed) and exits after 10 minutes idle; a single click on a folder icon pre-starts one hidden (`--folder-warm`) so the double-click opens instantly.
+- **Glass look:** popup windows are per-pixel transparent (a transparent system backdrop); the card is a rounded (26 px) XAML shape holding a snapshot of the screen behind it under an in-app acrylic brush, so corners are smooth at any radius. `Program.Main` hands a new `--folder` / `--launcher` launch to the waiting window over `WM_COPYDATA` before the UI framework even starts.
 
 ## Config file
 
@@ -94,11 +95,7 @@ PeekSeconds=10
 FolderGrids=0          ; double-click a desktop folder opens Vanta's popup
 
 [Folders]
-Columns=4
-MaxRows=4
-IconSize=56
-Blur=frosted           ; frosted | light
-Tint=#66101418
+Glass=dark             ; dark | light (sizes are fixed: 4 x 4, 64 px icons)
 
 [Launcher]
 StartMenuShortcut=1
