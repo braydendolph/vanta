@@ -88,7 +88,7 @@ namespace vanta::desktop
             RECT wr{};
             if (!GetWindowRect(list, &wr)) return out;
             IAccessible* acc = nullptr;
-            if (FAILED(AccessibleObjectFromWindow(list, OBJID_CLIENT, IID_IAccessible, reinterpret_cast<void**>(&acc))) || !acc)
+            if (FAILED(AccessibleObjectFromWindow(list, static_cast<DWORD>(OBJID_CLIENT), IID_IAccessible, reinterpret_cast<void**>(&acc))) || !acc)
                 return out;
             long count = 0;
             if (SUCCEEDED(acc->get_accChildCount(&count)) && count > 0 && count <= kMaxItems)

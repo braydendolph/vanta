@@ -80,6 +80,35 @@ jobs:
           Get-Item build/Release/VantaEngine.exe, build/Release/Vanta.Tap.dll, Vanta-portable-x64.zip |
             Format-Table Name, @{n='KB';e={[math]::Round($_.Length/1KB)}}
 
+      # Best-effort probe of what the Peek wave relies on: can another process read the desktop
+      # icon positions (Active Accessibility) and set/clear a region on Explorer's icon list?
+      - name: Probe desktop icon list (Peek effect)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class Probe {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+            [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr r, bool redraw);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int a, int b, int c, int d);
+            [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+            public static string Run() {
+              IntPtr view = FindWindowEx(FindWindow("Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+              IntPtr list = view == IntPtr.Zero ? IntPtr.Zero : FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
+              if (list == IntPtr.Zero) return "no desktop icon list found (WorkerW layout or no shell)";
+              Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object acc;
+              int hr = AccessibleObjectFromWindow(list, 0xFFFFFFFC, ref iid, out acc);
+              int set = SetWindowRgn(list, CreateRectRgn(0,0,0,0), true);
+              int clear = SetWindowRgn(list, IntPtr.Zero, true);
+              return "list visible=" + IsWindowVisible(list) + " msaa hr=0x" + hr.ToString("X8") + " SetWindowRgn(empty)=" + set + " SetWindowRgn(null)=" + clear;
+            }
+          }
+          "@
+          Write-Host ([Probe]::Run())
+
       # Smoke test: open the settings window on the runner and see that it stays up.
       - name: Smoke test (settings window opens)
         shell: pwsh
