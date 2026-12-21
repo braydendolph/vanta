@@ -20,6 +20,8 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - uses: microsoft/setup-msbuild@v2
+
       - name: Find C++/WinRT headers in the Windows SDK
         id: sdk
         shell: pwsh
@@ -41,7 +43,8 @@ jobs:
       - name: Build settings app (WinUI 3)
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: dotnet publish src/settings/Vanta.Settings.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained -o dist/Vanta
+        # Visual Studio's MSBuild includes the resource (PRI) tools WinUI needs; the dotnet CLI doesn't.
+        run: msbuild src/settings/Vanta.Settings.csproj /restore /t:Publish /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true "/p:PublishDir=${{ github.workspace }}\dist\Vanta\"
 
       - name: Assemble portable folder
         shell: pwsh

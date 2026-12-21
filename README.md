@@ -84,7 +84,7 @@ To build locally you need Visual Studio 2022 with *Desktop development with C++*
 ```powershell
 cmake -S src -B build -A x64
 cmake --build build --config Release
-dotnet publish src/settings/Vanta.Settings.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained -o dist/Vanta
+msbuild src/settings/Vanta.Settings.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=dist\Vanta\
 copy build\Release\VantaEngine.exe, build\Release\Vanta.Tap.dll dist\Vanta\
 ```
 
