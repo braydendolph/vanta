@@ -81,7 +81,7 @@ public sealed partial class HomePage : Page
 
     private void UpdateTexts()
     {
-        TaskbarHint.Text = _cfg.TaskbarEnabled ? Name(_cfg.Desktop.Mode) + " over the desktop" : "Windows' own look";
+        TaskbarHint.Text = _cfg.TaskbarEnabled ? LookName(_cfg.Desktop.Mode) + " over the desktop" : "Windows' own look";
         DockHint.Text = _cfg.DockHover ? $"Icons grow to {_cfg.DockScale / 100.0:0.0#}×" : "Icons grow under the pointer";
         IconsHint.Text = _cfg.Icons switch
         {
@@ -92,7 +92,7 @@ public sealed partial class HomePage : Page
         UpdatePreview();
     }
 
-    private static string Name(LookMode m) => m switch
+    private static string LookName(LookMode m) => m switch
     {
         LookMode.Clear => "Clear",
         LookMode.Glass => "Glass",
@@ -107,7 +107,7 @@ public sealed partial class HomePage : Page
         var look = _cfg.TaskbarEnabled && !_cfg.Paused ? _cfg.Desktop : null;
         PreviewCaption.Text = look is null
             ? "Taskbar: Windows default"
-            : $"Taskbar over the desktop: {Name(look.Mode)}";
+            : $"Taskbar over the desktop: {LookName(look.Mode)}";
 
         byte a = (byte)(look?.Argb >> 24 ?? 0), r = (byte)(look?.Argb >> 16 ?? 0), g = (byte)(look?.Argb >> 8 ?? 0), b = (byte)(look?.Argb ?? 0);
         MiniBlur.Visibility = Visibility.Collapsed;
