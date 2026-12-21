@@ -60,7 +60,7 @@ public sealed partial class LauncherWindow : Window
         _trim.Tick += (_, _) => PopupChrome.TrimMemory();
 
         Motion.SetOpacityNow(Backdrop, 0);
-        Motion.SetOpacityNow(Content, 0);
+        Motion.SetOpacityNow(Stage, 0);
     }
 
     private bool OnRequest(uint tag, string text)
@@ -106,11 +106,11 @@ public sealed partial class LauncherWindow : Window
         Reload();
 
         Motion.SetOpacityNow(Backdrop, 0);
-        Motion.SetOpacityNow(Content, 0);
+        Motion.SetOpacityNow(Stage, 0);
         _chrome.BringToFront();
         Search.Focus(FocusState.Programmatic);
         Motion.Fade(Backdrop, 1, 220);
-        Motion.ScaleFade(Content, 1.06f, 1f, 0f, 1f, 240,
+        Motion.ScaleFade(Stage, 1.06f, 1f, 0f, 1f, 240,
             new System.Numerics.Vector2((float)(wDip / 2), (float)(hDip / 2)));
     }
 
@@ -205,7 +205,7 @@ public sealed partial class LauncherWindow : Window
         if (_dismissing || _chrome.IsHidden) return;
         _dismissing = true;
         Motion.Fade(Backdrop, 0, 160);
-        Motion.ScaleFade(Content, 1f, 1.04f, 1f, 0f, 160, done: () =>
+        Motion.ScaleFade(Stage, 1f, 1.04f, 1f, 0f, 160, done: () =>
         {
             if (!_dismissing) return;   // reopened meanwhile
             _chrome.Hide();
