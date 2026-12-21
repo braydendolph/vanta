@@ -33,7 +33,7 @@ public sealed partial class FolderWindow : Window
         TitleText.Text = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path;
         Title = "Vanta folder - " + TitleText.Text;
 
-        _chrome = new PopupChrome(this);
+        _chrome = new PopupChrome(this, rounded: true);
         var tint = _look.Tint;
         _chrome.SetAcrylic(Windows.UI.Color.FromArgb(255, (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint),
                            ((tint >> 24) & 0xFF) / 255f,

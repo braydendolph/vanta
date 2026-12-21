@@ -25,7 +25,7 @@ internal sealed class PopupChrome
     /// <summary>Raised once, just before the window closes because it lost focus.</summary>
     public event Action? ClosingFromDeactivate;
 
-    public PopupChrome(Window window)
+    public PopupChrome(Window window, bool rounded)
     {
         _window = window;
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
@@ -41,7 +41,7 @@ internal sealed class PopupChrome
         }
         aw.IsShownInSwitchers = false;
 
-        int round = 2; // DWMWCP_ROUND
+        int round = rounded ? 2 : 1; // DWMWCP_ROUND : DWMWCP_DONOTROUND
         DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int));
 
         window.Activated += (_, e) =>

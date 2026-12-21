@@ -24,7 +24,7 @@ public sealed partial class LauncherWindow : Window
     public LauncherWindow()
     {
         InitializeComponent();
-        _chrome = new PopupChrome(this);
+        _chrome = new PopupChrome(this, rounded: false);
         _chrome.ClosingFromDeactivate += Toggle.MarkClosed;
         _chrome.SetAcrylic(Windows.UI.Color.FromArgb(255, 0x0A, 0x10, 0x18), 0.35f, 0.25f, thin: false);
 
