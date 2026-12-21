@@ -57,7 +57,8 @@ public sealed partial class LookEditor : UserControl
     {
         get
         {
-            var mode = (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string switch
+            var tag = (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string;
+            var mode = tag switch
             {
                 "Blur" => LookMode.Blur,
                 "Tint" => LookMode.Tint,

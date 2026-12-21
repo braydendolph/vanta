@@ -55,7 +55,11 @@ jobs:
             $dest = Join-Path dist/Vanta $rel
             if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null; Copy-Item $_.FullName $dest }
           }
-          if (-not (Test-Path dist/Vanta/Vanta.pri)) { throw "Vanta.pri is missing from the build output" }
+          if (-not (Test-Path dist/Vanta/Vanta.pri)) {
+            Write-Host "Resource files found anywhere in the project:"
+            Get-ChildItem src/settings -Recurse -Include *.pri, *.xbf | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "Vanta.pri is missing from the build output"
+          }
           Copy-Item build/Release/VantaEngine.exe dist/Vanta/
           Copy-Item build/Release/Vanta.Tap.dll dist/Vanta/
           Copy-Item README.md, LICENSE dist/Vanta/
