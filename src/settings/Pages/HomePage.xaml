@@ -1,0 +1,155 @@
+<Page
+    x:Class="Vanta.Pages.HomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer>
+        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40" Spacing="4">
+
+            <!-- Hero -->
+            <Grid ColumnSpacing="20" Margin="0,8,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Image Source="ms-appx:///Assets/VantaLogo.png" Width="64" Height="64"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Vanta" Style="{StaticResource TitleLargeTextBlockStyle}" FontWeight="SemiBold"/>
+                    <TextBlock Text="A clear taskbar and a clean desktop." Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
+                    <Border Background="{ThemeResource VantaSoftBrush}" CornerRadius="14" Padding="12,6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="StatusText" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="PauseButton" Click="PauseButton_Click" MinWidth="96"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Quick switches -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Clear taskbar" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="Clear over the desktop, soft blur behind full-screen apps."
+                                       Style="{StaticResource Hint}" Margin="0,0,70,0"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="TaskbarSwitch" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      OnContent="" OffContent="" MinWidth="0" Toggled="TaskbarSwitch_Toggled"/>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Card}">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Hide desktop icons" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock x:Name="IconsHint" Style="{StaticResource Hint}" Margin="0,0,70,0"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="IconsSwitch" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      OnContent="" OffContent="" MinWidth="0" Toggled="IconsSwitch_Toggled"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <TextBlock Text="Customize" Style="{StaticResource SectionHeader}"/>
+
+            <Grid ColumnSpacing="12" RowSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Button Style="{StaticResource TileButton}" Tag="taskbar" Click="Tile_Click">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="10" Background="{ThemeResource VantaSoftBrush}">
+                            <FontIcon Glyph="&#xE75B;" FontSize="20" Foreground="{ThemeResource VantaAccentBrush}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Taskbar" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="Clear, blur and tint for each situation; auto-hide, alignment, buttons"
+                                       Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    </Grid>
+                </Button>
+
+                <Button Grid.Column="1" Style="{StaticResource TileButton}" Tag="desktop" Click="Tile_Click">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="10" Background="{ThemeResource VantaSoftBrush}">
+                            <FontIcon Glyph="&#xE7F4;" FontSize="20" Foreground="{ThemeResource VantaAccentBrush}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Desktop" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="Four ways to keep icons off your wallpaper"
+                                       Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    </Grid>
+                </Button>
+
+                <Button Grid.Row="1" Style="{StaticResource TileButton}" Tag="start" Click="Tile_Click">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="10" Background="{ThemeResource VantaSoftBrush}">
+                            <FontIcon Glyph="&#xE71D;" FontSize="20" Foreground="{ThemeResource VantaAccentBrush}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Start menu" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="Layout, recommendations, transparency"
+                                       Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    </Grid>
+                </Button>
+
+                <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource TileButton}" Tag="behavior" Click="Tile_Click">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="10" Background="{ThemeResource VantaSoftBrush}">
+                            <FontIcon Glyph="&#xE713;" FontSize="20" Foreground="{ThemeResource VantaAccentBrush}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Behavior" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="Start with Windows, tray icon, pause, reset"
+                                       Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    </Grid>
+                </Button>
+            </Grid>
+
+            <TextBlock x:Name="FooterText" Style="{StaticResource Hint}" Margin="2,22,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

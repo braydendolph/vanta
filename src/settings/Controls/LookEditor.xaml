@@ -1,0 +1,57 @@
+<UserControl
+    x:Class="Vanta.Controls.LookEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+        <Grid RowSpacing="14">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon x:Name="IconView" FontSize="18" VerticalAlignment="Center"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="HeaderView" Style="{StaticResource BodyTextBlockStyle}"/>
+                    <TextBlock x:Name="DescriptionView" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <ComboBox x:Name="ModeBox" Grid.Column="2" MinWidth="140" VerticalAlignment="Center"
+                          SelectionChanged="ModeBox_SelectionChanged">
+                    <ComboBoxItem Content="Clear" Tag="Clear"/>
+                    <ComboBoxItem Content="Blur" Tag="Blur"/>
+                    <ComboBoxItem Content="Tint" Tag="Tint"/>
+                </ComboBox>
+            </Grid>
+
+            <Grid x:Name="TintRow" Grid.Row="1" ColumnSpacing="24" Margin="34,0,0,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Color" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel x:Name="Swatches" Orientation="Horizontal" Spacing="8"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <Grid>
+                        <TextBlock Text="Strength" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock x:Name="StrengthText" HorizontalAlignment="Right" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </Grid>
+                    <Slider x:Name="StrengthSlider" Minimum="0" Maximum="100" StepFrequency="1"
+                            ValueChanged="StrengthSlider_ValueChanged"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,4 @@
+LIBRARY Vanta.Tap
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

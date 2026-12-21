@@ -1,0 +1,17 @@
+# Build output
+build/
+out/
+dist/
+bin/
+obj/
+*.user
+.vs/
+*.aps
+
+# Packages
+packages/
+*.nupkg
+
+# OS
+Thumbs.db
+.DS_Store

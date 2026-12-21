@@ -1,0 +1,46 @@
+// Vanta engine - settings stored in %LOCALAPPDATA%\Vanta\config.ini.
+// The settings app writes this file and then signals the engine to reload.
+#pragma once
+#include "Common.h"
+
+namespace vanta
+{
+    enum class LookMode { Clear = 0, Blur = 1, Tint = 2, Normal = 3 };
+
+    struct Look
+    {
+        LookMode mode = LookMode::Clear;
+        DWORD argb = 0x00000000;   // tint colour, 0xAARRGGBB
+    };
+
+    enum class IconMode { Show = 0, QuickHide = 1, Peek = 2 };
+
+    struct Config
+    {
+        // [General]
+        bool paused = false;
+        bool startWithWindows = true;
+        bool trayIcon = true;
+
+        // [Taskbar]
+        bool taskbarEnabled = true;
+        Look desktop{ LookMode::Clear, 0x00000000 };
+        Look maximized{ LookMode::Blur, 0x26101418 };   // subtle dark acrylic
+        bool startState = true;
+        Look start{ LookMode::Blur, 0x33101418 };
+
+        // [Desktop]
+        IconMode icons = IconMode::Show;
+        UINT peekModifiers = MOD_CONTROL | MOD_ALT;
+        UINT peekKey = 'H';
+        bool peekDoubleClick = true;
+        int peekSeconds = 10;
+
+        static std::wstring Dir();
+        static std::wstring Path();
+
+        // Loads the file; writes a default file first if it does not exist.
+        void Load();
+        void WriteDefaults() const;
+    };
+}

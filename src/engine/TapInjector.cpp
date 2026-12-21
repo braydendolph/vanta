@@ -1,0 +1,87 @@
+#include "TapInjector.h"
+#include "../tap/TapShared.h"
+
+namespace vanta::tap
+{
+    namespace
+    {
+        HANDLE g_hold = nullptr;
+
+        using InitializeXamlDiagnosticsExFn = HRESULT(WINAPI*)(
+            LPCWSTR endPointName, DWORD pid, LPCWSTR wszDllXamlDiagnostics,
+            LPCWSTR wszTAPDllName, CLSID tapClsid, LPCWSTR wszInitializationData);
+
+        bool TapAlreadyLoaded()
+        {
+            HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, kTapLoaded);
+            if (!h) return false;
+            CloseHandle(h);
+            return true;
+        }
+    }
+
+    bool Needed()
+    {
+        if (WindowsBuild() < 22621) return false;
+        HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+        return tray && FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+    }
+
+    void Hold()
+    {
+        if (g_hold) return;
+        g_hold = CreateMutexW(nullptr, TRUE, kTapHoldMutex);
+        if (g_hold && GetLastError() == ERROR_ALREADY_EXISTS)
+        {
+            // A loaded TAP may be holding it for a moment; take it over.
+            DWORD r = WaitForSingleObject(g_hold, 3000);
+            if (r != WAIT_OBJECT_0 && r != WAIT_ABANDONED)
+            {
+                CloseHandle(g_hold);
+                g_hold = nullptr;
+            }
+        }
+    }
+
+    void Release()
+    {
+        if (!g_hold) return;
+        ReleaseMutex(g_hold);
+        CloseHandle(g_hold);
+        g_hold = nullptr;
+    }
+
+    HRESULT Attach()
+    {
+        if (!g_hold) Hold();
+
+        if (TapAlreadyLoaded())
+        {
+            if (HANDLE rehide = OpenEventW(EVENT_MODIFY_STATE, FALSE, kTapRehide))
+            {
+                SetEvent(rehide);
+                CloseHandle(rehide);
+            }
+            return S_OK;
+        }
+
+        HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (!tray) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(tray, &pid);
+        if (!pid) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+
+        const std::wstring dll = ExeDir() + L"Vanta.Tap.dll";
+        if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+
+        static HMODULE xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!xaml) return HRESULT_FROM_WIN32(GetLastError());
+        auto init = reinterpret_cast<InitializeXamlDiagnosticsExFn>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
+        if (!init) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+
+        // Each connection needs its own endpoint name.
+        wchar_t endpoint[64];
+        swprintf_s(endpoint, L"VantaDiagConnection%lu", GetTickCount());
+        return init(endpoint, pid, nullptr, dll.c_str(), CLSID_VantaTap, nullptr);
+    }
+}

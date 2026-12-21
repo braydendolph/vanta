@@ -1,0 +1,86 @@
+# How Vanta works
+
+## The pieces
+
+```
+ Vanta.exe (settings, only while open)
+     │  writes %LOCALAPPDATA%\Vanta\config.ini
+     │  signals  Local\Vanta.Engine.Reload
+     ▼
+ VantaEngine.exe (always on, ~1–3 MB)
+     │  SetWindowCompositionAttribute on Shell_TrayWnd / Shell_SecondaryTrayWnd
+     │  WM_COMMAND 0x7402 to the desktop view (show/hide icons)
+     │  InitializeXamlDiagnosticsEx → loads Vanta.Tap.dll into Explorer (Windows 11 22H2+)
+     ▼
+ Vanta.Tap.dll (inside explorer.exe)
+        hides Taskbar.TaskbarBackground › BackgroundFill / BackgroundStroke
+        while the engine holds Local\Vanta.Tap.Hold
+```
+
+## Engine
+
+- **No polling.** It listens with `SetWinEventHook` for:
+  - foreground changes
+  - minimize and restore
+  - show, hide, destroy, cloak and uncloak
+  - window moves
+
+  Each event schedules one state check 40 ms later, so a burst of events costs one check.
+- **State per taskbar.** For each taskbar's monitor:
+  - If Start or Search is in front, the state is *Start*.
+  - Otherwise, if any visible, uncloaked app window is maximized or covers the whole monitor, the state is *Maximized*.
+  - Otherwise the state is *Desktop*.
+- **Looks.**
+  - *Clear* is `ACCENT_ENABLE_TRANSPARENTGRADIENT` with zero alpha.
+  - *Tint* is the same accent with a color.
+  - *Blur* is `ACCENT_ENABLE_ACRYLICBLURBEHIND` with a light tint. Windows 10 and Windows 11 build 22000 use `ACCENT_ENABLE_BLURBEHIND` instead.
+- **Self-healing.**
+  - Explorer can reset the accent, so the last look is re-applied every second. That's one cheap call per taskbar.
+  - On `TaskbarCreated` (Explorer restarted), the engine reloads everything.
+- **Memory.** Static C runtime, no frameworks. The working set is trimmed after startup.
+
+## Taskbar hook (TAP)
+
+On the XAML taskbar, Explorer paints its own background above the DWM effect. The engine calls `InitializeXamlDiagnosticsEx` with Explorer's process ID and the path to `Vanta.Tap.dll`. Windows loads the DLL into Explorer and hands it an `IXamlDiagnostics` site.
+
+The hook then subscribes to the visual tree, finds the two background rectangles under `Taskbar.TaskbarBackground`, and sets their opacity to 0.
+
+A watcher thread waits on the engine's `Local\Vanta.Tap.Hold` mutex. When the mutex is released (pause or quit) or abandoned (crash), the hook restores the rectangles. When the engine comes back it signals `Local\Vanta.Tap.Rehide`.
+
+## Desktop
+
+- **Quick hide** and **Peek** use the shell's own *Show desktop icons* command, so nothing moves.
+- **Peek** uses:
+  - a `RegisterHotKey` hotkey
+  - a low-level mouse hook, installed only while Peek is on, to spot a double-click on the empty desktop
+- **Stash** and **Pick and hide** live in the settings app:
+  - **Stash** moves items to a `Desktop Stash` folder beside the real Desktop folder. It uses the known-folder path, so a Desktop moved into OneDrive keeps syncing. A small manifest remembers original names.
+  - **Pick and hide** toggles the Hidden attribute on chosen items.
+
+## Config file
+
+`%LOCALAPPDATA%\Vanta\config.ini`:
+
+```ini
+[General]
+Paused=0
+StartWithWindows=1
+TrayIcon=1
+
+[Taskbar]
+Enabled=1
+DesktopMode=clear      ; clear | blur | tint
+DesktopColor=#00000000 ; #AARRGGBB
+MaximizedMode=blur
+MaximizedColor=#26101418
+StartState=1
+StartMode=blur
+StartColor=#33101418
+
+[Desktop]
+Icons=0                ; 0 show, 1 quick hide, 2 peek
+PeekModifiers=3        ; Ctrl + Alt
+PeekKey=72             ; H
+PeekDoubleClick=1
+PeekSeconds=10
+```

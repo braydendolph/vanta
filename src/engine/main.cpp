@@ -1,0 +1,391 @@
+// VantaEngine.exe - the tiny always-on part of Vanta.
+//
+// It has no visible window. It reacts to Windows events (a window being maximized,
+// Start opening, Explorer restarting...) instead of polling, paints the taskbar,
+// and hides the desktop icons. Everything it does is driven by config.ini, which the
+// settings app (Vanta.exe) edits.
+
+#include "Common.h"
+#include "Config.h"
+#include "DesktopIcons.h"
+#include "TapInjector.h"
+#include "Taskbar.h"
+#include "Tray.h"
+#include <cstdlib>
+
+using namespace vanta;
+
+namespace
+{
+    constexpr UINT_PTR kTimerRecompute = 1;   // debounced state check after window events
+    constexpr UINT_PTR kTimerReapply = 2;     // re-assert the accent (Explorer can reset it)
+    constexpr UINT_PTR kTimerTapRetry = 3;    // Explorer's XAML may not be ready yet
+    constexpr UINT_PTR kTimerPeekHide = 4;    // hide the icons again after a peek
+    constexpr UINT_PTR kTimerExplorer = 5;    // settle time after Explorer restarts
+    constexpr int kHotkeyPeek = 1;
+    constexpr UINT kMsgPeek = WM_APP + 2;     // posted by the mouse hook on a desktop double-click
+
+    HINSTANCE g_inst = nullptr;
+    HWND g_wnd = nullptr;
+    UINT g_taskbarCreated = 0;
+    Config g_cfg;
+    Taskbars g_bars;
+    bool g_effectsOn = false;
+    bool g_recomputePending = false;
+    int g_tapTries = 0;
+    bool g_hotkeyRegistered = false;
+    bool g_vantaHidIcons = false;
+    HHOOK g_mouseHook = nullptr;
+    std::vector<HWINEVENTHOOK> g_eventHooks;
+
+    void ScheduleRecompute()
+    {
+        if (g_recomputePending || !g_effectsOn) return;
+        g_recomputePending = true;
+        SetTimer(g_wnd, kTimerRecompute, 40, nullptr);
+    }
+
+    void CALLBACK OnWinEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD)
+    {
+        if (event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_DESTROY ||
+            event == EVENT_OBJECT_CLOAKED || event == EVENT_OBJECT_UNCLOAKED ||
+            event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE)
+        {
+            if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd) return;
+            if (event != EVENT_OBJECT_DESTROY && GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+        }
+        ScheduleRecompute();
+    }
+
+    void InstallEventHooks()
+    {
+        if (!g_eventHooks.empty()) return;
+        const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        const DWORD ranges[][2] = {
+            { EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND },
+            { EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND },
+            { EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE },          // destroy, show, hide
+            { EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE },
+            { EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED },
+        };
+        for (const auto& r : ranges)
+            if (HWINEVENTHOOK h = SetWinEventHook(r[0], r[1], nullptr, OnWinEvent, 0, 0, flags))
+                g_eventHooks.push_back(h);
+    }
+
+    void RemoveEventHooks()
+    {
+        for (auto h : g_eventHooks) UnhookWinEvent(h);
+        g_eventHooks.clear();
+    }
+
+    // ---- Peek: double-click the empty desktop to show icons for a while ----
+
+    LRESULT CALLBACK OnMouse(int code, WPARAM wp, LPARAM lp)
+    {
+        static DWORD lastTime = 0;
+        static POINT lastPt{};
+        if (code == HC_ACTION && wp == WM_LBUTTONDOWN)
+        {
+            const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
+            const DWORD now = info->time;
+            const bool quick = now - lastTime <= GetDoubleClickTime();
+            const bool near = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
+                              std::abs(info->pt.y - lastPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
+            if (quick && near)
+            {
+                lastTime = 0;
+                if (!desktop::IconsVisible() && desktop::IsDesktopAt(info->pt))
+                    PostMessageW(g_wnd, kMsgPeek, 0, 0);
+            }
+            else
+            {
+                lastTime = now;
+                lastPt = info->pt;
+            }
+        }
+        return CallNextHookEx(nullptr, code, wp, lp);
+    }
+
+    void StopPeek()
+    {
+        if (g_hotkeyRegistered) { UnregisterHotKey(g_wnd, kHotkeyPeek); g_hotkeyRegistered = false; }
+        if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
+        KillTimer(g_wnd, kTimerPeekHide);
+    }
+
+    void StartPeek()
+    {
+        StopPeek();
+        if (g_cfg.peekKey)
+            g_hotkeyRegistered = RegisterHotKey(g_wnd, kHotkeyPeek, g_cfg.peekModifiers | MOD_NOREPEAT, g_cfg.peekKey) != FALSE;
+        if (g_cfg.peekDoubleClick)
+            g_mouseHook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, g_inst, 0);
+    }
+
+    void Peek()
+    {
+        if (desktop::IconsVisible())
+        {
+            KillTimer(g_wnd, kTimerPeekHide);
+            desktop::SetIconsVisible(false);
+            return;
+        }
+        desktop::SetIconsVisible(true);
+        SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
+    }
+
+    void RememberIconsHidden(bool hidden)
+    {
+        g_vantaHidIcons = hidden;
+        WritePrivateProfileStringW(L"State", L"VantaHidIcons", hidden ? L"1" : L"0", Config::Path().c_str());
+    }
+
+    void ApplyIcons()
+    {
+        StopPeek();
+        switch (g_cfg.icons)
+        {
+        case IconMode::QuickHide:
+            desktop::SetIconsVisible(false);
+            if (!g_vantaHidIcons) RememberIconsHidden(true);
+            break;
+        case IconMode::Peek:
+            desktop::SetIconsVisible(false);
+            if (!g_vantaHidIcons) RememberIconsHidden(true);
+            StartPeek();
+            break;
+        case IconMode::Show:
+        default:
+            // Only bring icons back if Vanta was the one hiding them, so a choice
+            // made in Windows itself is left alone.
+            if (g_vantaHidIcons)
+            {
+                desktop::SetIconsVisible(true);
+                RememberIconsHidden(false);
+            }
+            break;
+        }
+    }
+
+    // ---- Taskbar effects ----
+
+    void TryAttachTap()
+    {
+        if (!tap::Needed()) return;
+        HRESULT hr = tap::Attach();
+        if (FAILED(hr) && ++g_tapTries < 15)
+            SetTimer(g_wnd, kTimerTapRetry, 2000, nullptr);
+        else
+            KillTimer(g_wnd, kTimerTapRetry);
+    }
+
+    void EffectsOn()
+    {
+        if (!g_effectsOn)
+        {
+            g_effectsOn = true;
+            g_tapTries = 0;
+            tap::Hold();
+            TryAttachTap();
+            InstallEventHooks();
+            SetTimer(g_wnd, kTimerReapply, 1000, nullptr);
+        }
+        g_bars.Refresh();
+        g_bars.Update(g_cfg);
+    }
+
+    void EffectsOff()
+    {
+        if (!g_effectsOn) return;
+        g_effectsOn = false;
+        KillTimer(g_wnd, kTimerReapply);
+        KillTimer(g_wnd, kTimerRecompute);
+        KillTimer(g_wnd, kTimerTapRetry);
+        RemoveEventHooks();
+        tap::Release();
+        g_bars.Restore();
+    }
+
+    void ApplyConfig()
+    {
+        g_cfg.Load();
+        startup::Apply(g_cfg.startWithWindows);
+
+        if (g_cfg.trayIcon) tray::Show(g_wnd, g_inst, g_cfg.paused);
+        else tray::Hide(g_wnd);
+
+        if (!g_cfg.paused && g_cfg.taskbarEnabled) EffectsOn();
+        else EffectsOff();
+
+        ApplyIcons();
+    }
+
+    void SetPaused(bool paused)
+    {
+        WritePrivateProfileStringW(L"General", L"Paused", paused ? L"1" : L"0", Config::Path().c_str());
+        ApplyConfig();
+    }
+
+    void Shutdown(bool restoreIcons)
+    {
+        EffectsOff();
+        StopPeek();
+        if (restoreIcons && g_vantaHidIcons)
+        {
+            desktop::SetIconsVisible(true);
+            RememberIconsHidden(false);
+        }
+        tray::Hide(g_wnd);
+    }
+
+    LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+    {
+        if (msg == g_taskbarCreated && g_taskbarCreated)
+        {
+            // Explorer restarted: wait for it to settle, then redo everything.
+            SetTimer(hwnd, kTimerExplorer, 1500, nullptr);
+            return 0;
+        }
+
+        switch (msg)
+        {
+        case WM_TIMER:
+            switch (wp)
+            {
+            case kTimerRecompute:
+                KillTimer(hwnd, kTimerRecompute);
+                g_recomputePending = false;
+                if (g_effectsOn) g_bars.Update(g_cfg);
+                return 0;
+            case kTimerReapply:
+                if (g_effectsOn) g_bars.Reapply();
+                return 0;
+            case kTimerTapRetry:
+                KillTimer(hwnd, kTimerTapRetry);
+                if (g_effectsOn) TryAttachTap();
+                return 0;
+            case kTimerPeekHide:
+                KillTimer(hwnd, kTimerPeekHide);
+                if (g_cfg.icons == IconMode::Peek) desktop::SetIconsVisible(false);
+                return 0;
+            case kTimerExplorer:
+                KillTimer(hwnd, kTimerExplorer);
+                if (g_effectsOn) { tap::Release(); g_effectsOn = false; RemoveEventHooks(); }
+                ApplyConfig();
+                return 0;
+            }
+            break;
+
+        case WM_HOTKEY:
+            if (wp == kHotkeyPeek) Peek();
+            return 0;
+
+        case kMsgPeek:
+            Peek();
+            return 0;
+
+        case tray::kCallbackMessage:
+            switch (LOWORD(lp))
+            {
+            case WM_LBUTTONUP:
+            case NIN_SELECT:
+            case NIN_KEYSELECT:
+                tray::OpenSettings();
+                break;
+            case WM_CONTEXTMENU:
+            case WM_RBUTTONUP:
+                switch (tray::ShowMenu(hwnd, g_cfg.paused))
+                {
+                case tray::kCmdOpen: tray::OpenSettings(); break;
+                case tray::kCmdPause: SetPaused(!g_cfg.paused); break;
+                case tray::kCmdQuit: Shutdown(true); PostQuitMessage(0); break;
+                }
+                break;
+            }
+            return 0;
+
+        case WM_DISPLAYCHANGE:
+        case WM_SETTINGCHANGE:
+        case WM_DPICHANGED:
+            if (g_effectsOn) { g_bars.Refresh(); ScheduleRecompute(); }
+            break;
+
+        case WM_QUERYENDSESSION:
+            return TRUE;
+
+        case WM_ENDSESSION:
+            if (wp) Shutdown(false);
+            return 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
+{
+    g_inst = inst;
+
+    // One engine per user session. A second launch just asks the first to reload.
+    HANDLE instance = CreateMutexW(nullptr, FALSE, kInstanceMutex);
+    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        if (HANDLE reload = OpenEventW(EVENT_MODIFY_STATE, FALSE, kReloadEvent)) { SetEvent(reload); CloseHandle(reload); }
+        return 0;
+    }
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    HANDLE reloadEvent = CreateEventW(nullptr, FALSE, FALSE, kReloadEvent);
+    HANDLE quitEvent = CreateEventW(nullptr, FALSE, FALSE, kQuitEvent);
+
+    WNDCLASSEXW wc{ sizeof(wc) };
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"VantaEngineWindow";
+    RegisterClassExW(&wc);
+    // A hidden top-level window: it can receive Explorer's broadcasts, unlike a message-only window.
+    g_wnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"Vanta", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+    g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    ChangeWindowMessageFilterEx(g_wnd, g_taskbarCreated, MSGFLT_ALLOW, nullptr);
+
+    g_vantaHidIcons = GetPrivateProfileIntW(L"State", L"VantaHidIcons", 0, Config::Path().c_str()) != 0;
+    ApplyConfig();
+
+    // The engine keeps almost nothing in memory once it is idle.
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+
+    HANDLE waits[] = { reloadEvent, quitEvent };
+    bool running = true;
+    while (running)
+    {
+        DWORD r = MsgWaitForMultipleObjectsEx(2, waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (r == WAIT_OBJECT_0)
+        {
+            ApplyConfig();
+        }
+        else if (r == WAIT_OBJECT_0 + 1)
+        {
+            Shutdown(true);
+            running = false;
+        }
+        else
+        {
+            MSG msg;
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_QUIT) { running = false; break; }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    DestroyWindow(g_wnd);
+    CloseHandle(reloadEvent);
+    CloseHandle(quitEvent);
+    CloseHandle(instance);
+    CoUninitialize();
+    return 0;
+}

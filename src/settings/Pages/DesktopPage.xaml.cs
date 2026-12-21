@@ -1,0 +1,171 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Vanta.Services;
+
+namespace Vanta.Pages;
+
+public sealed partial class DesktopPage : Page
+{
+    private bool _loading = true; // until Load() has filled the controls
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+
+    public DesktopPage()
+    {
+        InitializeComponent();
+        for (char k = 'A'; k <= 'Z'; k++) KeyBox.Items.Add(k.ToString());
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SavePeek(); };
+        Loaded += (_, _) => Load();
+    }
+
+    private void Load()
+    {
+        _loading = true;
+        var cfg = VantaConfig.Load();
+        ModeButtons.SelectedIndex = (int)cfg.Icons;
+        KeyBox.SelectedItem = ((char)cfg.PeekKey).ToString();
+        if (KeyBox.SelectedIndex < 0) KeyBox.SelectedItem = "H";
+        DoubleClickSwitch.IsOn = cfg.PeekDoubleClick;
+        SecondsSlider.Value = Math.Clamp(cfg.PeekSeconds, 3, 60);
+        _loading = false;
+        UpdatePeekPanel();
+        LoadItems();
+        UpdateStashInfo();
+    }
+
+    // ---- modes ----
+
+    private void UpdatePeekPanel()
+    {
+        PeekPanel.Visibility = ModeButtons.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        SecondsText.Text = $"{SecondsSlider.Value:0} seconds";
+    }
+
+    private void ModeButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdatePeekPanel();
+        if (_loading || ModeButtons.SelectedIndex < 0) return;
+        var cfg = VantaConfig.Load();
+        cfg.Icons = (IconMode)ModeButtons.SelectedIndex;
+        cfg.Save();
+    }
+
+    private void SavePeek()
+    {
+        var cfg = VantaConfig.Load();
+        if (KeyBox.SelectedItem is string key && key.Length == 1) cfg.PeekKey = key[0];
+        cfg.PeekModifiers = 0x0001 | 0x0002; // Alt + Ctrl
+        cfg.PeekDoubleClick = DoubleClickSwitch.IsOn;
+        cfg.PeekSeconds = (int)SecondsSlider.Value;
+        cfg.Save();
+    }
+
+    private void QueueSave()
+    {
+        if (_loading) return;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void KeyBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => QueueSave();
+    private void DoubleClickSwitch_Toggled(object sender, RoutedEventArgs e) => QueueSave();
+
+    private void SecondsSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (SecondsText is not null) SecondsText.Text = $"{SecondsSlider.Value:0} seconds";
+        QueueSave();
+    }
+
+    // ---- stash ----
+
+    private void UpdateStashInfo()
+    {
+        int onDesktop = DesktopItems.List().Count;
+        int stashed = DesktopItems.StashCount();
+        int shared = DesktopItems.PublicCount();
+        var text = $"{onDesktop} item{(onDesktop == 1 ? "" : "s")} on your desktop · {stashed} in the stash";
+        if (DesktopItems.IsInOneDrive) text += " · your Desktop is in OneDrive, so the stash sits beside it and keeps syncing";
+        if (shared > 0) text += $" · {shared} shared shortcut{(shared == 1 ? "" : "s")} for all users stay put (Quick hide covers those)";
+        StashInfo.Text = text;
+        StashButton.IsEnabled = onDesktop > 0;
+        RestoreButton.IsEnabled = stashed > 0;
+    }
+
+    private void StashButton_Click(object sender, RoutedEventArgs e)
+    {
+        var (moved, failed) = DesktopItems.Stash();
+        Report($"Stashed {moved} item{(moved == 1 ? "" : "s")}.", failed);
+        LoadItems();
+        UpdateStashInfo();
+    }
+
+    private void RestoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        var (restored, failed) = DesktopItems.Restore();
+        Report($"Put back {restored} item{(restored == 1 ? "" : "s")}.", failed);
+        LoadItems();
+        UpdateStashInfo();
+    }
+
+    private void OpenStash_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(DesktopItems.StashDir);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DesktopItems.StashDir}\"") { UseShellExecute = true });
+    }
+
+    private void Report(string done, System.Collections.Generic.List<string> failed)
+    {
+        Notice.Severity = failed.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+        Notice.Message = failed.Count == 0 ? done : $"{done} Couldn't move (open in another app?): {string.Join(", ", failed.Take(5))}";
+        Notice.IsOpen = true;
+    }
+
+    // ---- pick and hide ----
+
+    private void LoadItems()
+    {
+        ItemsList.Items.Clear();
+        var items = DesktopItems.List();
+        ItemsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var item in items)
+        {
+            var row = new Grid { Padding = new Thickness(12, 6, 12, 6), ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon { Glyph = item.IsFolder ? "\uE8B7" : "\uE8A5", FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = item.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var toggle = new ToggleSwitch { IsOn = item.Hidden, OnContent = "Hidden", OffContent = "Shown", Tag = item.FullPath, MinWidth = 0 };
+            toggle.Toggled += ItemToggled;
+
+            Grid.SetColumn(name, 1);
+            Grid.SetColumn(toggle, 2);
+            row.Children.Add(icon);
+            row.Children.Add(name);
+            row.Children.Add(toggle);
+            ItemsList.Items.Add(row);
+        }
+    }
+
+    private void ItemToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleSwitch { Tag: string path } t) return;
+        try { DesktopItems.SetHidden(path, t.IsOn); }
+        catch (Exception ex)
+        {
+            Notice.Severity = InfoBarSeverity.Warning;
+            Notice.Message = $"Couldn't change that item: {ex.Message}";
+            Notice.IsOpen = true;
+        }
+    }
+
+    private void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        LoadItems();
+        UpdateStashInfo();
+    }
+}

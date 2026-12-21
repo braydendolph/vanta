@@ -1,0 +1,82 @@
+<Page
+    x:Class="Vanta.Pages.TaskbarPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:Vanta.Controls"
+    Background="Transparent">
+
+    <ScrollViewer>
+        <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Padding="40,12,40,40">
+            <TextBlock Text="Taskbar" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Vanta changes how the taskbar looks depending on what's on screen. It works with auto-hide: the look applies whenever the taskbar slides up."
+                       Style="{StaticResource PageSubtitle}"/>
+
+            <c:SettingCard Header="Taskbar effects" Glyph="&#xE790;"
+                           Description="Turn off to hand the taskbar back to Windows' own look.">
+                <ToggleSwitch x:Name="EnabledSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="EnabledSwitch_Toggled"/>
+            </c:SettingCard>
+
+            <StackPanel x:Name="LooksPanel">
+                <TextBlock Text="Looks" Style="{StaticResource SectionHeader}"/>
+                <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
+                              Description="When no app fills the screen."/>
+                <c:LookEditor x:Name="MaximizedLook" Glyph="&#xE740;" Header="Behind maximized and full-screen apps"
+                              Description="A subtle blur keeps the taskbar readable over busy windows."/>
+
+                <c:SettingCard Header="Separate look while Start or Search is open" Glyph="&#xE721;"
+                               Description="Uses the look below when Start or Search is in front.">
+                    <ToggleSwitch x:Name="StartStateSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="StartStateSwitch_Toggled"/>
+                </c:SettingCard>
+                <c:LookEditor x:Name="StartLook" Glyph="&#xE71D;" Header="While Start or Search is open"
+                              Description="Matches the Start menu so the two feel like one panel."/>
+            </StackPanel>
+
+            <TextBlock Text="Windows taskbar settings" Style="{StaticResource SectionHeader}"/>
+
+            <c:SettingCard Header="Automatically hide the taskbar" Glyph="&#xE7C4;"
+                           Description="Slides away until you move the pointer to the bottom of the screen.">
+                <ToggleSwitch x:Name="AutoHideSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="AutoHideSwitch_Toggled"/>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Alignment" Glyph="&#xE8E3;" Description="Where the icons sit on the taskbar.">
+                <ComboBox x:Name="AlignBox" MinWidth="160" SelectionChanged="AlignBox_SelectionChanged">
+                    <ComboBoxItem Content="Left"/>
+                    <ComboBoxItem Content="Center"/>
+                </ComboBox>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Search" Glyph="&#xE721;" Description="How search shows up on the taskbar.">
+                <ComboBox x:Name="SearchBox" MinWidth="160" SelectionChanged="SearchBox_SelectionChanged">
+                    <ComboBoxItem Content="Hidden"/>
+                    <ComboBoxItem Content="Icon only"/>
+                    <ComboBoxItem Content="Search box"/>
+                    <ComboBoxItem Content="Icon and label"/>
+                </ComboBox>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Task view button" Glyph="&#xE7C4;">
+                <ToggleSwitch x:Name="TaskViewSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="TaskViewSwitch_Toggled"/>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Widgets button" Glyph="&#xE774;">
+                <ToggleSwitch x:Name="WidgetsSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="WidgetsSwitch_Toggled"/>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Combine taskbar buttons" Glyph="&#xE8A9;">
+                <ComboBox x:Name="CombineBox" MinWidth="160" SelectionChanged="CombineBox_SelectionChanged">
+                    <ComboBoxItem Content="Always"/>
+                    <ComboBoxItem Content="When taskbar is full"/>
+                    <ComboBoxItem Content="Never"/>
+                </ComboBox>
+            </c:SettingCard>
+
+            <c:SettingCard Header="Show taskbar on all displays" Glyph="&#xE7F4;">
+                <ToggleSwitch x:Name="AllDisplaysSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="AllDisplaysSwitch_Toggled"/>
+            </c:SettingCard>
+
+            <InfoBar x:Name="Notice" IsClosable="True" Margin="0,8,0,0"/>
+
+            <HyperlinkButton Content="More in Windows Settings" Margin="0,10,0,0" Click="MoreSettings_Click"/>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

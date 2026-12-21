@@ -1,0 +1,139 @@
+using System;
+using System.Globalization;
+using System.IO;
+
+namespace Vanta.Services;
+
+public enum LookMode { Clear, Blur, Tint }
+public enum IconMode { Show = 0, QuickHide = 1, Peek = 2 }
+
+/// <summary>How the taskbar looks in one situation.</summary>
+public sealed class Look
+{
+    public LookMode Mode { get; set; }
+    /// <summary>0xAARRGGBB</summary>
+    public uint Argb { get; set; }
+
+    public Look(LookMode mode, uint argb) { Mode = mode; Argb = argb; }
+}
+
+/// <summary>
+/// Typed view of %LOCALAPPDATA%\Vanta\config.ini, shared with VantaEngine.exe.
+/// Every change is written straight away and the engine is told to reload.
+/// </summary>
+public sealed class VantaConfig
+{
+    public static string Folder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vanta");
+    public static string FilePath { get; } = Path.Combine(Folder, "config.ini");
+
+    // [General]
+    public bool Paused { get; set; }
+    public bool StartWithWindows { get; set; } = true;
+    public bool TrayIcon { get; set; } = true;
+
+    // [Taskbar]
+    public bool TaskbarEnabled { get; set; } = true;
+    public Look Desktop { get; set; } = new(LookMode.Clear, 0x00000000);
+    public Look Maximized { get; set; } = new(LookMode.Blur, 0x26101418);
+    public bool StartState { get; set; } = true;
+    public Look Start { get; set; } = new(LookMode.Blur, 0x33101418);
+
+    // [Desktop]
+    public IconMode Icons { get; set; } = IconMode.Show;
+    public uint PeekModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
+    public uint PeekKey { get; set; } = 'H';
+    public bool PeekDoubleClick { get; set; } = true;
+    public int PeekSeconds { get; set; } = 10;
+
+    public static VantaConfig Load()
+    {
+        var ini = Ini.Load(FilePath);
+        var c = new VantaConfig();
+        c.Paused = Bool(ini, "General", "Paused", c.Paused);
+        c.StartWithWindows = Bool(ini, "General", "StartWithWindows", c.StartWithWindows);
+        c.TrayIcon = Bool(ini, "General", "TrayIcon", c.TrayIcon);
+
+        c.TaskbarEnabled = Bool(ini, "Taskbar", "Enabled", c.TaskbarEnabled);
+        c.Desktop = ReadLook(ini, "Desktop", c.Desktop);
+        c.Maximized = ReadLook(ini, "Maximized", c.Maximized);
+        c.StartState = Bool(ini, "Taskbar", "StartState", c.StartState);
+        c.Start = ReadLook(ini, "Start", c.Start);
+
+        c.Icons = (IconMode)Math.Clamp(Int(ini, "Desktop", "Icons", (int)c.Icons), 0, 2);
+        c.PeekModifiers = (uint)Int(ini, "Desktop", "PeekModifiers", (int)c.PeekModifiers);
+        c.PeekKey = (uint)Int(ini, "Desktop", "PeekKey", (int)c.PeekKey);
+        c.PeekDoubleClick = Bool(ini, "Desktop", "PeekDoubleClick", c.PeekDoubleClick);
+        c.PeekSeconds = Math.Clamp(Int(ini, "Desktop", "PeekSeconds", c.PeekSeconds), 2, 600);
+        return c;
+    }
+
+    /// <summary>Writes the file (keeping keys this app doesn't know about) and pokes the engine.</summary>
+    public void Save()
+    {
+        var ini = Ini.Load(FilePath);
+        ini.Set("General", "Paused", B(Paused));
+        ini.Set("General", "StartWithWindows", B(StartWithWindows));
+        ini.Set("General", "TrayIcon", B(TrayIcon));
+
+        ini.Set("Taskbar", "Enabled", B(TaskbarEnabled));
+        WriteLook(ini, "Desktop", Desktop);
+        WriteLook(ini, "Maximized", Maximized);
+        ini.Set("Taskbar", "StartState", B(StartState));
+        WriteLook(ini, "Start", Start);
+
+        ini.Set("Desktop", "Icons", ((int)Icons).ToString(CultureInfo.InvariantCulture));
+        ini.Set("Desktop", "PeekModifiers", PeekModifiers.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Desktop", "PeekKey", PeekKey.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Desktop", "PeekDoubleClick", B(PeekDoubleClick));
+        ini.Set("Desktop", "PeekSeconds", PeekSeconds.ToString(CultureInfo.InvariantCulture));
+
+        ini.Save(FilePath);
+        Engine.Reload();
+    }
+
+    private static string B(bool v) => v ? "1" : "0";
+
+    private static bool Bool(Ini ini, string s, string k, bool def)
+    {
+        var v = ini.Get(s, k, def ? "1" : "0");
+        return !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static int Int(Ini ini, string s, string k, int def) =>
+        int.TryParse(ini.Get(s, k, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
+
+    private static Look ReadLook(Ini ini, string prefix, Look def)
+    {
+        var modeText = ini.Get("Taskbar", prefix + "Mode", "");
+        var mode = modeText.ToLowerInvariant() switch
+        {
+            "clear" => LookMode.Clear,
+            "blur" => LookMode.Blur,
+            "tint" => LookMode.Tint,
+            _ => def.Mode,
+        };
+        var colorText = ini.Get("Taskbar", prefix + "Color", "").TrimStart('#');
+        uint argb = def.Argb;
+        if (colorText.Length is 6 or 8 && uint.TryParse(colorText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed))
+            argb = colorText.Length == 6 ? parsed | 0xFF000000 : parsed;
+        return new Look(mode, argb);
+    }
+
+    private static void WriteLook(Ini ini, string prefix, Look look)
+    {
+        ini.Set("Taskbar", prefix + "Mode", look.Mode.ToString().ToLowerInvariant());
+        ini.Set("Taskbar", prefix + "Color", "#" + look.Argb.ToString("X8", CultureInfo.InvariantCulture));
+    }
+
+    public static void ResetToDefaults()
+    {
+        var keepHidden = Ini.Load(FilePath).Get("State", "VantaHidIcons", "0");
+        if (File.Exists(FilePath)) File.Delete(FilePath);
+        new VantaConfig().Save();
+        var ini = Ini.Load(FilePath);
+        ini.Set("State", "VantaHidIcons", keepHidden);
+        ini.Save(FilePath);
+        Engine.Reload();
+    }
+}
