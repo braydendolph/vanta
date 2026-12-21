@@ -38,7 +38,7 @@
                 <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
                               Description="When no app fills the screen."/>
                 <c:LookEditor x:Name="MaximizedLook" Glyph="&#xE740;" Header="Behind maximized and full-screen apps"
-                              Description="Glass is almost clear, with a hint of blur."/>
+                              Description="Blur keeps icons readable over busy apps; pick a tint below."/>
 
                 <c:SettingCard Header="Own look while Start is open" Glyph="&#xE721;"
                                Description="Also applies to Search.">

@@ -25,10 +25,12 @@ namespace vanta
         // [Taskbar]
         bool taskbarEnabled = true;
         Look desktop{ LookMode::Clear, 0x00000000 };
-        Look maximized{ LookMode::Glass, 0x00000000 };  // nearly clear, the faintest blur
+        // Fresh installs: Clear everywhere except behind maximized apps (soft blur, 15 % tint).
+        // Keep in step with src/settings/Services/VantaConfig.cs.
+        Look maximized{ LookMode::Blur, 0x26101418 };
         bool startState = true;
         bool border = false;          // thin line along the taskbar's top edge
-        Look start{ LookMode::Blur, 0x33101418 };
+        Look start{ LookMode::Clear, 0x00000000 };
         bool dock = false;            // Dock-style hover: icons grow under the pointer
         int dockScale = 125;          // percent, 110..140
 

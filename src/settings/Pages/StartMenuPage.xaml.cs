@@ -18,6 +18,10 @@ public sealed partial class StartMenuPage : Page
     private void Load()
     {
         _loading = true;
+        // The redesigned Start menu (Windows 11 builds 26200 and newer) has no layout choice any more:
+        // the value is ignored there, so don't offer it.
+        bool newStart = Environment.OSVersion.Version.Build >= 26200;
+        LayoutHeader.Visibility = LayoutCard.Visibility = newStart ? Visibility.Collapsed : Visibility.Visible;
         LayoutBox.SelectedIndex = Math.Clamp(Safe(() => WindowsTweaks.StartLayout), 0, 2);
         MostUsedSwitch.IsOn = Safe(() => WindowsTweaks.StartMostUsed);
         RecentSwitch.IsOn = Safe(() => WindowsTweaks.StartRecentFiles);

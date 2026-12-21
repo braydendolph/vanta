@@ -12,9 +12,9 @@
 
 **Taskbar**
 - Fully clear over your desktop.
-- **Glass** behind maximized and full-screen apps: practically see-through, with just enough blur to set the taskbar apart.
+- A soft **Blur** behind maximized and full-screen apps, so icons stay readable.
 - An optional look of its own while Start or Search is open.
-- Each look can be Clear, Glass, Blur or Tint. Blur and Tint come with your choice of color and strength.
+- Each look can be Clear, Glass, Blur or Tint. Blur and Tint come with your choice of tint color and strength.
 - Works with auto-hide.
 - Windows' own taskbar options in one place: auto-hide, alignment, search, Task view, widgets, button combining and multiple displays.
 
