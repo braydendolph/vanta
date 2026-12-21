@@ -33,9 +33,9 @@ namespace vanta
         // [Desktop]
         IconMode icons = IconMode::Show;
         UINT peekModifiers = MOD_CONTROL | MOD_ALT;
-        UINT peekKey = 'H';
+        UINT peekKey = 'Z';
         bool peekDoubleClick = true;
-        int peekSeconds = 10;
+        int peekSeconds = 10;          // 0 = stay shown until the next double-click / hotkey
 
         static std::wstring Dir();
         static std::wstring Path();

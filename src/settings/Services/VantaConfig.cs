@@ -43,7 +43,7 @@ public sealed class VantaConfig
     // [Desktop]
     public IconMode Icons { get; set; } = IconMode.Show;
     public uint PeekModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
-    public uint PeekKey { get; set; } = 'H';
+    public uint PeekKey { get; set; } = 'Z';
     public bool PeekDoubleClick { get; set; } = true;
     public int PeekSeconds { get; set; } = 10;
 
@@ -66,7 +66,8 @@ public sealed class VantaConfig
         c.PeekModifiers = (uint)Int(ini, "Desktop", "PeekModifiers", (int)c.PeekModifiers);
         c.PeekKey = (uint)Int(ini, "Desktop", "PeekKey", (int)c.PeekKey);
         c.PeekDoubleClick = Bool(ini, "Desktop", "PeekDoubleClick", c.PeekDoubleClick);
-        c.PeekSeconds = Math.Clamp(Int(ini, "Desktop", "PeekSeconds", c.PeekSeconds), 2, 600);
+        var ps = Int(ini, "Desktop", "PeekSeconds", c.PeekSeconds);
+        c.PeekSeconds = ps <= 0 ? 0 : Math.Clamp(ps, 2, 600);
         return c;
     }
 

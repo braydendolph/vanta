@@ -23,7 +23,7 @@
 | Method | What happens | Files move? |
 |---|---|---|
 | Quick hide | Same as turning off *Show desktop icons* | No |
-| Peek | Hidden until you double-click the desktop or press **Ctrl + Alt + H**, then they hide again | No |
+| Peek | Hidden until you double-click the desktop or press **Ctrl + Alt + Z**, then they hide again (after a timer, or when you peek again) | No |
 | Stash | Everything moves into a *Desktop Stash* folder next to your Desktop (OneDrive-aware) | Yes, and one click puts it all back |
 | Pick and hide | Choose single items to hide | No |
 

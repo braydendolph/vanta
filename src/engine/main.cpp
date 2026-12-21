@@ -132,7 +132,8 @@ namespace
             return;
         }
         desktop::SetIconsVisible(true);
-        SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
+        if (g_cfg.peekSeconds > 0)
+            SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
     }
 
     void RememberIconsHidden(bool hidden)

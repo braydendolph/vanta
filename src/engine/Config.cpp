@@ -154,7 +154,8 @@ namespace vanta
         peekKey = static_cast<UINT>(ReadInt(file, L"Desktop", L"PeekKey", static_cast<int>(def.peekKey)));
         peekDoubleClick = ReadBool(file, L"Desktop", L"PeekDoubleClick", def.peekDoubleClick);
         peekSeconds = ReadInt(file, L"Desktop", L"PeekSeconds", def.peekSeconds);
-        if (peekSeconds < 2) peekSeconds = 2;
+        if (peekSeconds < 0) peekSeconds = 0;
+        if (peekSeconds > 0 && peekSeconds < 2) peekSeconds = 2;
         if (peekSeconds > 600) peekSeconds = 600;
     }
 }

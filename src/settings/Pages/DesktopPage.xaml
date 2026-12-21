@@ -44,7 +44,10 @@
                 <c:SettingCard Header="Double-click the desktop to peek" Glyph="&#xE962;">
                     <ToggleSwitch x:Name="DoubleClickSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="DoubleClickSwitch_Toggled"/>
                 </c:SettingCard>
-                <c:SettingCard Header="Hide again after" Glyph="&#xE916;">
+                <c:SettingCard Header="Stay until I peek again" Glyph="&#xE72E;" Description="Icons stay shown until the next double-click or hotkey, no timer.">
+                    <ToggleSwitch x:Name="StaySwitch" OnContent="" OffContent="" MinWidth="0" Toggled="StaySwitch_Toggled"/>
+                </c:SettingCard>
+                <c:SettingCard x:Name="TimerCard" Header="Hide again after" Glyph="&#xE916;">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Slider x:Name="SecondsSlider" Width="180" Minimum="3" Maximum="60" StepFrequency="1"
                                 ValueChanged="SecondsSlider_ValueChanged"/>

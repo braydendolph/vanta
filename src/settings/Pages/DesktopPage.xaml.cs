@@ -27,9 +27,10 @@ public sealed partial class DesktopPage : Page
         var cfg = VantaConfig.Load();
         ModeButtons.SelectedIndex = (int)cfg.Icons;
         KeyBox.SelectedItem = ((char)cfg.PeekKey).ToString();
-        if (KeyBox.SelectedIndex < 0) KeyBox.SelectedItem = "H";
+        if (KeyBox.SelectedIndex < 0) KeyBox.SelectedItem = "Z";
         DoubleClickSwitch.IsOn = cfg.PeekDoubleClick;
-        SecondsSlider.Value = Math.Clamp(cfg.PeekSeconds, 3, 60);
+        StaySwitch.IsOn = cfg.PeekSeconds == 0;
+        SecondsSlider.Value = cfg.PeekSeconds == 0 ? 10 : Math.Clamp(cfg.PeekSeconds, 3, 60);
         _loading = false;
         UpdatePeekPanel();
         LoadItems();
@@ -42,6 +43,7 @@ public sealed partial class DesktopPage : Page
     {
         PeekPanel.Visibility = ModeButtons.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         SecondsText.Text = $"{SecondsSlider.Value:0} seconds";
+        TimerCard.Visibility = StaySwitch.IsOn ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ModeButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -59,8 +61,14 @@ public sealed partial class DesktopPage : Page
         if (KeyBox.SelectedItem is string key && key.Length == 1) cfg.PeekKey = key[0];
         cfg.PeekModifiers = 0x0001 | 0x0002; // Alt + Ctrl
         cfg.PeekDoubleClick = DoubleClickSwitch.IsOn;
-        cfg.PeekSeconds = (int)SecondsSlider.Value;
+        cfg.PeekSeconds = StaySwitch.IsOn ? 0 : (int)SecondsSlider.Value;
         cfg.Save();
+    }
+
+    private void StaySwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        UpdatePeekPanel();
+        QueueSave();
     }
 
     private void QueueSave()
@@ -76,6 +84,7 @@ public sealed partial class DesktopPage : Page
     private void SecondsSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (SecondsText is not null) SecondsText.Text = $"{SecondsSlider.Value:0} seconds";
+        TimerCard.Visibility = StaySwitch.IsOn ? Visibility.Collapsed : Visibility.Visible;
         QueueSave();
     }
 
