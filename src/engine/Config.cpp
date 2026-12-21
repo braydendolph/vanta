@@ -30,6 +30,7 @@ namespace vanta
             if (_wcsicmp(v.c_str(), L"blur") == 0) return LookMode::Blur;
             if (_wcsicmp(v.c_str(), L"tint") == 0) return LookMode::Tint;
             if (_wcsicmp(v.c_str(), L"normal") == 0) return LookMode::Normal;
+            if (_wcsicmp(v.c_str(), L"glass") == 0) return LookMode::Glass;
             return def;
         }
 
@@ -40,6 +41,7 @@ namespace vanta
             case LookMode::Blur: return L"blur";
             case LookMode::Tint: return L"tint";
             case LookMode::Normal: return L"normal";
+            case LookMode::Glass: return L"glass";
             default: return L"clear";
             }
         }

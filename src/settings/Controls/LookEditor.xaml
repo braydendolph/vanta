@@ -26,6 +26,7 @@
                 <ComboBox x:Name="ModeBox" Grid.Column="2" MinWidth="140" VerticalAlignment="Center"
                           SelectionChanged="ModeBox_SelectionChanged">
                     <ComboBoxItem Content="Clear" Tag="Clear"/>
+                    <ComboBoxItem Content="Glass" Tag="Glass"/>
                     <ComboBoxItem Content="Blur" Tag="Blur"/>
                     <ComboBoxItem Content="Tint" Tag="Tint"/>
                 </ComboBox>

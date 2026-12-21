@@ -21,7 +21,7 @@
                 <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
                               Description="When no app fills the screen."/>
                 <c:LookEditor x:Name="MaximizedLook" Glyph="&#xE740;" Header="Behind maximized and full-screen apps"
-                              Description="A subtle blur keeps the taskbar readable over busy windows."/>
+                              Description="Glass is almost clear, with just enough blur to set the taskbar apart."/>
 
                 <c:SettingCard Header="Separate look while Start or Search is open" Glyph="&#xE721;"
                                Description="Uses the look below when Start or Search is in front.">

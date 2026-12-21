@@ -62,6 +62,7 @@ public sealed partial class LookEditor : UserControl
             {
                 "Blur" => LookMode.Blur,
                 "Tint" => LookMode.Tint,
+                "Glass" => LookMode.Glass,
                 _ => LookMode.Clear,
             };
             uint alpha = (uint)Math.Round(StrengthSlider.Value / 100.0 * MaxAlpha);
@@ -70,7 +71,7 @@ public sealed partial class LookEditor : UserControl
         set
         {
             _loading = true;
-            ModeBox.SelectedIndex = value.Mode switch { LookMode.Blur => 1, LookMode.Tint => 2, _ => 0 };
+            ModeBox.SelectedIndex = value.Mode switch { LookMode.Glass => 1, LookMode.Blur => 2, LookMode.Tint => 3, _ => 0 };
             _rgb = value.Argb & 0xFFFFFF;
             StrengthSlider.Value = Math.Round(((value.Argb >> 24) & 0xFF) / MaxAlpha * 100.0);
             _loading = false;
@@ -80,7 +81,7 @@ public sealed partial class LookEditor : UserControl
 
     private void Refresh()
     {
-        bool clear = ModeBox.SelectedIndex <= 0;
+        bool clear = ModeBox.SelectedIndex <= 1; // Clear and Glass have no colour options
         TintRow.Visibility = clear ? Visibility.Collapsed : Visibility.Visible;
         StrengthText.Text = $"{StrengthSlider.Value:0}%";
         foreach (var b in _swatches)

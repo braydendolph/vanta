@@ -159,6 +159,11 @@ namespace vanta
             policy = { state, 2, tint, 0 };
             break;
         }
+        case LookMode::Glass:
+            // Acrylic with almost no tint: practically see-through, with just enough blur
+            // to set the taskbar apart from the window behind it.
+            policy = { ACCENT_ENABLE_ACRYLICBLURBEHIND, 2, 0x01000000, 0 };
+            break;
         case LookMode::Normal:
         default:
             policy = { ACCENT_DISABLED, 0, 0, 0 };

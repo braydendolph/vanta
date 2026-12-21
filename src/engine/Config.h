@@ -5,7 +5,7 @@
 
 namespace vanta
 {
-    enum class LookMode { Clear = 0, Blur = 1, Tint = 2, Normal = 3 };
+    enum class LookMode { Clear = 0, Blur = 1, Tint = 2, Normal = 3, Glass = 4 };
 
     struct Look
     {
@@ -25,7 +25,7 @@ namespace vanta
         // [Taskbar]
         bool taskbarEnabled = true;
         Look desktop{ LookMode::Clear, 0x00000000 };
-        Look maximized{ LookMode::Blur, 0x26101418 };   // subtle dark acrylic
+        Look maximized{ LookMode::Glass, 0x00000000 };  // nearly clear, the faintest blur
         bool startState = true;
         Look start{ LookMode::Blur, 0x33101418 };
 

@@ -4,7 +4,7 @@ using System.IO;
 
 namespace Vanta.Services;
 
-public enum LookMode { Clear, Blur, Tint }
+public enum LookMode { Clear, Blur, Tint, Glass }
 public enum IconMode { Show = 0, QuickHide = 1, Peek = 2 }
 
 /// <summary>How the taskbar looks in one situation.</summary>
@@ -35,7 +35,7 @@ public sealed class VantaConfig
     // [Taskbar]
     public bool TaskbarEnabled { get; set; } = true;
     public Look Desktop { get; set; } = new(LookMode.Clear, 0x00000000);
-    public Look Maximized { get; set; } = new(LookMode.Blur, 0x26101418);
+    public Look Maximized { get; set; } = new(LookMode.Glass, 0x00000000);
     public bool StartState { get; set; } = true;
     public Look Start { get; set; } = new(LookMode.Blur, 0x33101418);
 
@@ -111,6 +111,7 @@ public sealed class VantaConfig
             "clear" => LookMode.Clear,
             "blur" => LookMode.Blur,
             "tint" => LookMode.Tint,
+            "glass" => LookMode.Glass,
             _ => def.Mode,
         };
         var colorText = ini.Get("Taskbar", prefix + "Color", "").TrimStart('#');
