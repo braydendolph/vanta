@@ -39,6 +39,15 @@
                 <Button Content="Choose folders" Click="Folders_Click"/>
             </c:SettingCard>
 
+            <TextBlock Text="Vanta Apps" Style="{StaticResource SectionHeader}"/>
+            <c:SettingCard Header="Vanta Apps in the Start menu" Glyph="&#xF0E2;"
+                           Description="A full-screen grid of every app, like Launchpad on a Mac. Find it in Start, then right-click it and pick Pin to taskbar.">
+                <ToggleSwitch x:Name="LauncherSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="LauncherSwitch_Toggled"/>
+            </c:SettingCard>
+            <c:SettingCard Header="Open Vanta Apps" Glyph="&#xE8A7;" Description="Esc or a click on the background closes it. Shortcut: Vanta.exe --launcher">
+                <Button Content="Open" Click="OpenLauncher_Click"/>
+            </c:SettingCard>
+
             <TextBlock Text="Look" Style="{StaticResource SectionHeader}"/>
             <c:SettingCard Header="Transparency effects" Glyph="&#xE790;"
                            Description="Lets Start, the taskbar and windows show a frosted glass look.">

@@ -7,6 +7,7 @@
 
 #include "Common.h"
 #include "Config.h"
+#include "DesktopFolders.h"
 #include "DesktopIcons.h"
 #include "TapInjector.h"
 #include "Taskbar.h"
@@ -222,6 +223,7 @@ namespace
         else EffectsOff();
 
         ApplyIcons();
+        folders::Apply(g_cfg.folderGrids);
     }
 
     void SetPaused(bool paused)
@@ -234,6 +236,7 @@ namespace
     {
         EffectsOff();
         StopPeek();
+        folders::Apply(false);
         if (restoreIcons && g_vantaHidIcons)
         {
             desktop::SetIconsVisible(true);

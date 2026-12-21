@@ -58,6 +58,11 @@ A watcher thread waits on the engine's `Local\Vanta.Tap.Hold` mutex. When the mu
   - **Stash** moves items to a `Desktop Stash` folder beside the real Desktop folder. It uses the known-folder path, so a Desktop moved into OneDrive keeps syncing. A small manifest remembers original names.
   - **Pick and hide** toggles the Hidden attribute on chosen items.
 
+## Vanta Apps and folder popups
+
+- `Vanta.exe --launcher` opens **Vanta Apps**, a Launchpad-style overlay listing `shell:AppsFolder` (Start's All apps) plus desktop shortcuts, with search. It is its own short-lived process; a Start menu shortcut `Vanta Apps` (own icon and AppUserModelID, so it can be pinned) is kept in sync by the settings app.
+- **Folders as app grids:** the engine runs a separate thread with its own low-level mouse hook (`DesktopFolders.cpp`). The first click on the desktop icon list starts a thread-pool lookup of the folder under the cursor (`IShellWindows` → desktop `IFolderView` item positions). If the second click of a double-click lands on a real folder, the hook swallows it (Explorer only sees one click) and starts `Vanta.exe --folder "<path>" --at l,t,r,b`, a small acrylic popup next to the icon.
+
 ## Config file
 
 `%LOCALAPPDATA%\Vanta\config.ini`:
@@ -84,4 +89,15 @@ PeekModifiers=3        ; Ctrl + Alt
 PeekKey=72             ; H
 PeekDoubleClick=1
 PeekSeconds=10
+FolderGrids=0          ; double-click a desktop folder opens Vanta's popup
+
+[Folders]
+Columns=4
+MaxRows=4
+IconSize=56
+Blur=frosted           ; frosted | light
+Tint=#66101418
+
+[Launcher]
+StartMenuShortcut=1
 ```

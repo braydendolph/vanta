@@ -36,6 +36,7 @@ namespace vanta
         UINT peekKey = 'Z';
         bool peekDoubleClick = true;
         int peekSeconds = 10;          // 0 = stay shown until the next double-click / hotkey
+        bool folderGrids = false;      // double-click a desktop folder opens Vanta's folder popup
 
         static std::wstring Dir();
         static std::wstring Path();

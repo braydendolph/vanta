@@ -6,6 +6,18 @@ namespace Vanta.Services;
 
 public enum LookMode { Clear, Blur, Tint, Glass }
 public enum IconMode { Show = 0, QuickHide = 1, Peek = 2 }
+public enum FolderBlur { Frosted, Light }
+
+/// <summary>How the desktop folder popup looks.</summary>
+public sealed class FolderLook
+{
+    public int Columns { get; set; } = 4;          // icons per row, 3-8
+    public int MaxRows { get; set; } = 4;          // more than this scrolls
+    public int IconSize { get; set; } = 56;        // 32-96 DIPs
+    public FolderBlur Blur { get; set; } = FolderBlur.Frosted;
+    /// <summary>0xAARRGGBB; alpha is the tint strength.</summary>
+    public uint Tint { get; set; } = 0x66101418;
+}
 
 /// <summary>How the taskbar looks in one situation.</summary>
 public sealed class Look
@@ -46,6 +58,11 @@ public sealed class VantaConfig
     public uint PeekKey { get; set; } = 'Z';
     public bool PeekDoubleClick { get; set; } = true;
     public int PeekSeconds { get; set; } = 10;
+    public bool FolderGrids { get; set; }
+    public FolderLook Folders { get; set; } = new();
+
+    // [Launcher]
+    public bool LauncherShortcut { get; set; } = true;
 
     public static VantaConfig Load()
     {
@@ -68,6 +85,14 @@ public sealed class VantaConfig
         c.PeekDoubleClick = Bool(ini, "Desktop", "PeekDoubleClick", c.PeekDoubleClick);
         var ps = Int(ini, "Desktop", "PeekSeconds", c.PeekSeconds);
         c.PeekSeconds = ps <= 0 ? 0 : Math.Clamp(ps, 2, 600);
+        c.FolderGrids = Bool(ini, "Desktop", "FolderGrids", c.FolderGrids);
+        c.Folders.Columns = Math.Clamp(Int(ini, "Folders", "Columns", c.Folders.Columns), 3, 8);
+        c.Folders.MaxRows = Math.Clamp(Int(ini, "Folders", "MaxRows", c.Folders.MaxRows), 2, 8);
+        c.Folders.IconSize = Math.Clamp(Int(ini, "Folders", "IconSize", c.Folders.IconSize), 32, 96);
+        c.Folders.Blur = ini.Get("Folders", "Blur", "").Equals("light", StringComparison.OrdinalIgnoreCase) ? FolderBlur.Light : FolderBlur.Frosted;
+        c.Folders.Tint = Color(ini, "Folders", "Tint", c.Folders.Tint);
+
+        c.LauncherShortcut = Bool(ini, "Launcher", "StartMenuShortcut", c.LauncherShortcut);
         return c;
     }
 
@@ -91,6 +116,15 @@ public sealed class VantaConfig
         ini.Set("Desktop", "PeekKey", PeekKey.ToString(CultureInfo.InvariantCulture));
         ini.Set("Desktop", "PeekDoubleClick", B(PeekDoubleClick));
         ini.Set("Desktop", "PeekSeconds", PeekSeconds.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Desktop", "FolderGrids", B(FolderGrids));
+
+        ini.Set("Folders", "Columns", Folders.Columns.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Folders", "MaxRows", Folders.MaxRows.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Folders", "IconSize", Folders.IconSize.ToString(CultureInfo.InvariantCulture));
+        ini.Set("Folders", "Blur", Folders.Blur == FolderBlur.Light ? "light" : "frosted");
+        ini.Set("Folders", "Tint", "#" + Folders.Tint.ToString("X8", CultureInfo.InvariantCulture));
+
+        ini.Set("Launcher", "StartMenuShortcut", B(LauncherShortcut));
 
         ini.Save(FilePath);
         Engine.Reload();
@@ -106,6 +140,14 @@ public sealed class VantaConfig
 
     private static int Int(Ini ini, string s, string k, int def) =>
         int.TryParse(ini.Get(s, k, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
+
+    private static uint Color(Ini ini, string s, string k, uint def)
+    {
+        var t = ini.Get(s, k, "").TrimStart('#');
+        if (t.Length is 6 or 8 && uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
+            return t.Length == 6 ? v | 0xFF000000 : v;
+        return def;
+    }
 
     private static Look ReadLook(Ini ini, string prefix, Look def)
     {

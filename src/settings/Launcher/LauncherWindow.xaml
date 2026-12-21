@@ -1,0 +1,38 @@
+<Window
+    x:Class="Vanta.Launcher.LauncherWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:l="using:Vanta.Launcher"
+    Title="Vanta Apps">
+
+    <!-- Transparent (not null) so a click on the empty background can close it, like Launchpad. -->
+    <Grid x:Name="Root" Background="Transparent" RequestedTheme="Dark"
+          Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBox x:Name="Search" Width="360" Margin="0,44,0,28" HorizontalAlignment="Center"
+                 PlaceholderText="Search apps" CornerRadius="18" Padding="16,7,16,7"
+                 TextChanged="Search_TextChanged" KeyDown="Search_KeyDown"/>
+
+        <GridView x:Name="Apps" Grid.Row="1" MaxWidth="1060" HorizontalAlignment="Center" Padding="24,0,24,32"
+                  Background="Transparent" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Apps_ItemClick"
+                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="l:AppEntry">
+                    <StackPanel Width="{x:Bind CellWidth}" Padding="6,14,6,10" Spacing="8">
+                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="{x:Bind IconSize}" Height="{x:Bind IconSize}"
+                               HorizontalAlignment="Center"/>
+                        <TextBlock Text="{x:Bind Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"
+                                   TextTrimming="CharacterEllipsis" FontSize="12" Height="32"/>
+                    </StackPanel>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+
+        <TextBlock x:Name="Status" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Loading apps…"/>
+    </Grid>
+</Window>
