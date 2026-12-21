@@ -28,11 +28,17 @@
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Input.h>
 #include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Data.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
@@ -45,10 +51,12 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "TapShared.h"
@@ -322,16 +330,32 @@ namespace
 
     // ---------------------------------------------------------------- dock-style hover
     //
-    // Optional: taskbar app buttons (Taskbar.TaskListButton) grow under the pointer like the
-    // macOS Dock instead of showing Windows' hover highlight. Per button we scale its "Icon"
-    // element with a ScaleTransform (origin bottom-centre, so it rises out of the bar) animated
-    // by a short storyboard, and fade out its "BackgroundElement" (the highlight) while hovered.
-    // Neighbours grow a little less. Everything is put back when the setting goes off or the
-    // engine lets go. All of a button's state is touched only on its own UI thread.
+    // Optional: the taskbar's buttons (apps, plus Start / Task View / Search / Widgets) grow
+    // under the pointer like the macOS Dock instead of showing Windows' hover highlight.
+    //
+    // - Magnification follows the pointer continuously: each icon's size comes from its distance
+    //   to the pointer (raised-cosine falloff over two buttons), so neighbours swell smoothly.
+    // - Scaling uses the UIElement.Scale facade with a ScaleTransition: XAML's own implicit
+    //   animation, which retargets from wherever the icon is mid-flight, so moving across icons
+    //   never jitters. If an element refuses the facade we fall back to a storyboard on a
+    //   ScaleTransform added after Explorer's own transform.
+    // - App icons are small bitmaps; scaled up they'd blur. While an icon is magnified we swap
+    //   in a bitmap of the same app icon rendered at the magnified pixel size (shell:AppsFolder
+    //   item -> IShellItemImageFactory, on a worker thread, cached per app and size).
+    // - The hover highlight ("BackgroundElement") is faded out while hovered.
+    // Everything is put back when the setting goes off or the engine lets go. A button's state
+    // is touched only on its own UI thread.
+
+    bool IsDockType(const std::wstring& type)
+    {
+        return type == L"Taskbar.TaskListButton" || type == L"Taskbar.ExperienceToggleButton" ||
+               type == L"Taskbar.AugmentedEntryPointButton" || type == L"Taskbar.SearchBoxButton";
+    }
 
     struct DockButton
     {
         InstanceHandle handle = 0;
+        std::wstring type;
         winrt::weak_ref<wux::FrameworkElement> button;
         winrt::weak_ref<wux::FrameworkElement> frame;           // TaskbarFrame: buttons on one taskbar
         winrt::Windows::System::DispatcherQueue dq{ nullptr };
@@ -339,26 +363,44 @@ namespace
         // Only while the dock is on.
         bool hooked = false;
         // Boxed once, so RemoveHandler gets the very object AddHandler did.
-        winrt::Windows::Foundation::IInspectable onEnter{ nullptr }, onLeave{ nullptr };
+        winrt::Windows::Foundation::IInspectable onEnter{ nullptr }, onMove{ nullptr }, onLeave{ nullptr };
         bool hovered = false;
         double current = 1.0;
+        double centerX = 0;                                      // in frame coordinates, refreshed on entering the row
+
         winrt::weak_ref<wux::UIElement> target;                // element we scale
+        bool facade = false;                                     // UIElement.Scale + ScaleTransition
+        winrt::Windows::Foundation::Numerics::float3 originalScale{ 1, 1, 1 };
+        winrt::Windows::Foundation::Numerics::float3 originalCenter{ 0, 0, 0 };
+        wux::Vector3Transition originalTransition{ nullptr };
+        // Storyboard fallback.
         wux::Media::ScaleTransform scale{ nullptr };
-        wux::Media::Transform applied{ nullptr };               // what we set: scale, or group(original, scale)
+        wux::Media::Transform applied{ nullptr };               // scale, or group(original, scale)
         wux::Media::Transform originalTransform{ nullptr };
-        winrt::Windows::Foundation::Point originalOrigin{};
-        wux::Media::Animation::Storyboard story{ nullptr };      // one per button, retargeted
+        wux::Media::Animation::Storyboard story{ nullptr };
         wux::Media::Animation::DoubleAnimation animX{ nullptr }, animY{ nullptr };
+
+        // Crisp icon while magnified.
+        std::wstring appId;                                      // from the button's AutomationId
+        winrt::weak_ref<wux::Controls::Image> image;
+        wux::Media::ImageSource ourSource{ nullptr };
+        int ourPixels = 0;
+        winrt::Windows::Foundation::IInspectable savedSource{ nullptr }, savedWidth{ nullptr }, savedHeight{ nullptr };
+        wux::Data::BindingBase savedBinding{ nullptr };
+
         winrt::weak_ref<wux::UIElement> highlight;
         winrt::Windows::Foundation::IInspectable highlightLocal{ nullptr };   // its local Opacity (or UnsetValue)
         bool highlightHidden = false;
-        winrt::Windows::System::DispatcherQueueTimer restoreTimer{ nullptr };
+        winrt::Windows::System::DispatcherQueueTimer settleTimer{ nullptr };  // highlight + icon source back
     };
 
     std::vector<std::shared_ptr<DockButton>> g_dock;   // guarded by g_lock
     std::atomic<bool> g_dockOn{ false };
     std::atomic<int> g_dockScale{ 125 };
-    std::atomic<int> g_dockDumps{ 0 };
+
+    // Hi-res icons, per app id and pixel size. UI thread only.
+    std::unordered_map<std::wstring, wux::Media::ImageSource> g_iconCache;
+    std::unordered_map<std::wstring, bool> g_iconPending;   // key -> fetch in flight (false = failed, don't retry)
 
     std::vector<std::shared_ptr<DockButton>> DockSnapshot()
     {
@@ -381,6 +423,34 @@ namespace
         return nullptr;
     }
 
+    // For system buttons without an "Icon" element: the first thing that looks like an icon.
+    wux::UIElement FindIconLike(const wux::DependencyObject& root, int depth)
+    {
+        if (!root || depth < 0) return nullptr;
+        const int n = wux::Media::VisualTreeHelper::GetChildrenCount(root);
+        for (int i = 0; i < n; ++i)
+        {
+            auto child = wux::Media::VisualTreeHelper::GetChild(root, i);
+            if (auto fe = child.try_as<wux::FrameworkElement>())
+            {
+                if (fe.Name() == L"BackgroundElement") continue;
+                const std::wstring cls(winrt::get_class_name(fe));
+                if (cls.find(L"AnimatedVisualPlayer") != std::wstring::npos || cls.find(L"AnimatedIcon") != std::wstring::npos ||
+                    cls == L"Windows.UI.Xaml.Controls.Image" || cls == L"Windows.UI.Xaml.Controls.FontIcon" ||
+                    cls == L"Windows.UI.Xaml.Controls.BitmapIcon" || cls == L"Windows.UI.Xaml.Controls.ImageIcon" ||
+                    cls == L"Windows.UI.Xaml.Controls.PathIcon" || cls == L"Windows.UI.Xaml.Controls.Viewbox")
+                    return fe;
+            }
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            auto child = wux::Media::VisualTreeHelper::GetChild(root, i);
+            if (auto fe = child.try_as<wux::FrameworkElement>(); fe && fe.Name() == L"BackgroundElement") continue;
+            if (auto found = FindIconLike(child, depth - 1)) return found;
+        }
+        return nullptr;
+    }
+
     // For debugging on new Windows builds: what's inside a taskbar button.
     void DumpTree(const wux::DependencyObject& node, int depth, int maxDepth)
     {
@@ -393,38 +463,293 @@ namespace
         for (int i = 0; i < n; ++i) DumpTree(wux::Media::VisualTreeHelper::GetChild(node, i), depth + 1, maxDepth);
     }
 
-    // Finds the icon and puts our ScaleTransform on it (once per element).
-    bool EnsureTransform(DockButton& b, const wux::FrameworkElement& button)
+    void DumpOncePerType(const DockButton& b, const wux::FrameworkElement& button)
+    {
+        static std::vector<std::wstring> dumped;   // UI thread
+        if (std::find(dumped.begin(), dumped.end(), b.type) != dumped.end() || dumped.size() > 8) return;
+        dumped.push_back(b.type);
+        TapLog(L"dock: %s \"%s\" automationId=\"%s\" %.0fx%.0f", b.type.c_str(),
+               std::wstring(wux::Automation::AutomationProperties::GetName(button)).c_str(),
+               std::wstring(wux::Automation::AutomationProperties::GetAutomationId(button)).c_str(),
+               button.ActualWidth(), button.ActualHeight());
+        DumpTree(button, 0, 7);
+    }
+
+    // ---- crisp icons ----
+
+    std::wstring IconKey(const std::wstring& appId, int pixels)
+    {
+        return appId + L"|" + std::to_wstring(pixels);
+    }
+
+    struct IconJob
+    {
+        std::wstring appId;
+        int pixels;
+        winrt::Windows::System::DispatcherQueue dq{ nullptr };
+    };
+
+    void OnIconReady(const std::wstring& appId, int pixels, std::vector<uint8_t> bgra, int w, int h, HRESULT hr);
+
+    // Worker thread: render the app's icon at `pixels` through the shell (same icon Start shows).
+    void CALLBACK FetchIcon(PTP_CALLBACK_INSTANCE, void* ctx)
+    {
+        std::unique_ptr<IconJob> job(static_cast<IconJob*>(ctx));
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::vector<uint8_t> bgra;
+        int w = 0, h = 0;
+        HRESULT hr = E_FAIL;
+        const std::wstring path = L"shell:AppsFolder\\" + job->appId;
+        IShellItemImageFactory* factory = nullptr;
+        hr = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory));
+        if (SUCCEEDED(hr))
+        {
+            HBITMAP bmp = nullptr;
+            hr = factory->GetImage(SIZE{ job->pixels, job->pixels }, SIIGBF_ICONONLY, &bmp);
+            if (SUCCEEDED(hr) && bmp)
+            {
+                BITMAP bm{};
+                GetObjectW(bmp, sizeof(bm), &bm);
+                w = bm.bmWidth;
+                h = bm.bmHeight;
+                if (w > 0 && h > 0 && w <= 512 && h <= 512)
+                {
+                    BITMAPINFO bi{};
+                    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+                    bi.bmiHeader.biWidth = w;
+                    bi.bmiHeader.biHeight = -h;   // top-down
+                    bi.bmiHeader.biPlanes = 1;
+                    bi.bmiHeader.biBitCount = 32;
+                    bi.bmiHeader.biCompression = BI_RGB;
+                    bgra.resize(static_cast<size_t>(w) * h * 4);
+                    HDC dc = GetDC(nullptr);
+                    const int rows = GetDIBits(dc, bmp, 0, h, bgra.data(), &bi, DIB_RGB_COLORS);
+                    ReleaseDC(nullptr, dc);
+                    if (rows != h) { bgra.clear(); hr = E_FAIL; }
+                }
+                else hr = E_UNEXPECTED;
+                DeleteObject(bmp);
+            }
+            factory->Release();
+        }
+        if (SUCCEEDED(init)) CoUninitialize();
+
+        if (!bgra.empty())
+        {
+            // XAML wants premultiplied BGRA. Icons without alpha come back with alpha 0: make them
+            // opaque. Straight-alpha data (a colour above its alpha) gets premultiplied.
+            bool anyAlpha = false, straight = false;
+            for (size_t i = 0; i < bgra.size(); i += 4)
+            {
+                const uint8_t a = bgra[i + 3];
+                if (a) anyAlpha = true;
+                if (bgra[i] > a || bgra[i + 1] > a || bgra[i + 2] > a) straight = true;
+            }
+            for (size_t i = 0; i < bgra.size(); i += 4)
+            {
+                if (!anyAlpha) { bgra[i + 3] = 255; continue; }
+                if (straight)
+                {
+                    const unsigned a = bgra[i + 3];
+                    for (int c = 0; c < 3; ++c) bgra[i + c] = static_cast<uint8_t>((bgra[i + c] * a + 127) / 255);
+                }
+            }
+        }
+        auto dq = job->dq;
+        auto appId = job->appId;
+        const int pixels = job->pixels;
+        dq.TryEnqueue([appId, pixels, bgra = std::move(bgra), w, h, hr]() mutable {
+            try { OnIconReady(appId, pixels, std::move(bgra), w, h, hr); } catch (...) {}
+        });
+    }
+
+    // The pixel size an icon needs at full magnification (rounded up so sizes share cache entries).
+    int WantedPixels(const wux::FrameworkElement& image)
+    {
+        double raster = 1.0;
+        try { if (auto root = image.XamlRoot()) raster = root.RasterizationScale(); } catch (...) {}
+        const double want = (std::max)(16.0, image.ActualWidth()) * raster * (g_dockScale.load() / 100.0);
+        int px = static_cast<int>(std::ceil(want / 16.0)) * 16;
+        return (std::clamp)(px, 32, 256);
+    }
+
+    void RequestIcon(const DockButton& b, int pixels)
+    {
+        if (b.appId.empty() || !b.dq) return;
+        const auto key = IconKey(b.appId, pixels);
+        if (g_iconCache.count(key) || g_iconPending.count(key)) return;
+        g_iconPending[key] = true;
+        auto* job = new IconJob{ b.appId, pixels, b.dq };
+        if (!TrySubmitThreadpoolCallback(FetchIcon, job, nullptr)) { delete job; g_iconPending.erase(key); }
+    }
+
+    void RestoreSource(DockButton& b)
+    {
+        auto img = b.image.get();
+        if (img && b.ourSource && img.Source() == b.ourSource)
+        {
+            if (b.savedBinding) img.SetBinding(wux::Controls::Image::SourceProperty(), b.savedBinding);
+            else if (!b.savedSource || b.savedSource == wux::DependencyProperty::UnsetValue())
+                img.ClearValue(wux::Controls::Image::SourceProperty());
+            else img.SetValue(wux::Controls::Image::SourceProperty(), b.savedSource);
+
+            for (auto [prop, saved] : { std::pair{ wux::FrameworkElement::WidthProperty(), b.savedWidth },
+                                        std::pair{ wux::FrameworkElement::HeightProperty(), b.savedHeight } })
+            {
+                if (!saved || saved == wux::DependencyProperty::UnsetValue()) img.ClearValue(prop);
+                else img.SetValue(prop, saved);
+            }
+        }
+        // If Explorer put a new icon in meanwhile, that one stays: nothing to restore.
+        b.ourSource = nullptr;
+        b.ourPixels = 0;
+        b.savedSource = b.savedWidth = b.savedHeight = nullptr;
+        b.savedBinding = nullptr;
+    }
+
+    void ApplySource(DockButton& b, const wux::Media::ImageSource& source, int pixels)
+    {
+        auto img = b.image.get();
+        if (!img || !source) return;
+        if (b.ourSource && img.Source() == b.ourSource)
+        {
+            if (b.ourPixels >= pixels) return;
+            img.Source(source);   // a sharper one for the same slot
+            b.ourSource = source;
+            b.ourPixels = pixels;
+            return;
+        }
+        const double w = img.ActualWidth(), h = img.ActualHeight();
+        if (w <= 0 || h <= 0) return;
+        if (img.Stretch() == wux::Media::Stretch::None)
+        {
+            // A bigger bitmap would be drawn at its own size, not fitted: keep Explorer's.
+            static int logged = 0;
+            if (logged++ < 1) TapLog(L"dock: icon Image has Stretch=None, keeping Explorer's bitmap");
+            return;
+        }
+        b.savedBinding = nullptr;
+        b.savedSource = img.ReadLocalValue(wux::Controls::Image::SourceProperty());
+        if (auto expr = b.savedSource.try_as<wux::Data::BindingExpression>()) b.savedBinding = expr.ParentBinding();
+        // Pin the layout size first, so a bigger bitmap can't make the icon itself bigger.
+        b.savedWidth = img.ReadLocalValue(wux::FrameworkElement::WidthProperty());
+        b.savedHeight = img.ReadLocalValue(wux::FrameworkElement::HeightProperty());
+        img.Width(w);
+        img.Height(h);
+        img.Source(source);
+        b.ourSource = source;
+        b.ourPixels = pixels;
+    }
+
+    // Before magnifying: make sure the icon has (or soon gets) a bitmap big enough to stay sharp.
+    void EnsureCrisp(DockButton& b)
+    {
+        auto img = b.image.get();
+        if (!img || b.appId.empty()) return;
+        const int pixels = WantedPixels(img);
+        if (b.ourSource && img.Source() == b.ourSource && b.ourPixels >= pixels) return;
+        auto it = g_iconCache.find(IconKey(b.appId, pixels));
+        if (it != g_iconCache.end()) ApplySource(b, it->second, pixels);
+        else RequestIcon(b, pixels);
+    }
+
+    void OnIconReady(const std::wstring& appId, int pixels, std::vector<uint8_t> bgra, int w, int h, HRESULT hr)
+    {
+        const auto key = IconKey(appId, pixels);
+        if (bgra.empty())
+        {
+            g_iconPending[key] = false;   // remembered as failed: no retry storm
+            static int logged = 0;
+            if (logged++ < 6) TapLog(L"dock: no hi-res icon for \"%s\" (0x%08X); it keeps Explorer's bitmap", appId.c_str(), static_cast<unsigned>(hr));
+            return;
+        }
+        wux::Media::Imaging::WriteableBitmap bmp(w, h);
+        auto buffer = bmp.PixelBuffer();
+        if (buffer.Capacity() < bgra.size()) return;
+        memcpy(buffer.data(), bgra.data(), bgra.size());
+        buffer.Length(static_cast<uint32_t>(bgra.size()));
+        bmp.Invalidate();
+        g_iconCache[key] = bmp;
+        g_iconPending.erase(key);
+        static int logged = 0;
+        if (logged++ < 6) TapLog(L"dock: hi-res icon %dx%d for \"%s\"", w, h, appId.c_str());
+
+        // Anyone already magnified gets it straight away.
+        for (auto& b : DockSnapshot())
+        {
+            if (!b->hooked || b->appId != appId || b->current <= 1.001 || !b->dq || !b->dq.HasThreadAccess()) continue;
+            if (auto img = b->image.get(); img && WantedPixels(img) <= pixels) ApplySource(*b, bmp, pixels);
+        }
+    }
+
+    // ---- scaling ----
+
+    // Finds what to scale and gets it ready (once per element).
+    bool EnsureTarget(DockButton& b, const wux::FrameworkElement& button)
     {
         if (auto t = b.target.get())
+        {
+            if (b.facade) return true;
             if (b.applied && t.RenderTransform() == b.applied) return true;
-
-        // The old target is gone (template re-applied) or not set up yet.
-        if (g_dockDumps.fetch_add(1) < 1) DumpTree(button, 0, 7);
+        }
+        DumpOncePerType(b, button);
 
         wux::UIElement target{ nullptr };
         auto icon = FindNamed(button, L"Icon", 8);
         if (icon) target = icon.try_as<wux::UIElement>();
+        if (!target) target = FindIconLike(button, 8);
         if (!target)
         {
-            TapLog(L"dock: no \"Icon\" element in this button, scaling the button's content");
-            if (wux::Media::VisualTreeHelper::GetChildrenCount(button) > 0)
+            if (auto panel = FindNamed(button, L"ExperienceToggleButtonRootPanel", 3)) target = panel;
+            else if (wux::Media::VisualTreeHelper::GetChildrenCount(button) > 0)
                 target = wux::Media::VisualTreeHelper::GetChild(button, 0).try_as<wux::UIElement>();
         }
         if (!target) return false;
+        b.image = nullptr;
+        if (auto img = target.try_as<wux::Controls::Image>()) b.image = winrt::make_weak(img);
 
-        // Explorer already puts its own transform on the icon (build 26300), so we never replace
-        // it: ours goes after it in a TransformGroup. We scale around the icon's bottom centre via
-        // CenterX/CenterY (adjusted for whatever RenderTransformOrigin Explorer set) and leave the
-        // origin alone, so Explorer's own transform keeps behaving exactly as before.
+        static int describe = 0;
+        if (describe++ < 4)
+        {
+            const auto s = target.Scale();
+            const auto rt = target.RenderTransform();
+            TapLog(L"dock: %s scales %s (scale %.2f, transform %s, transition %s)", b.type.c_str(),
+                   std::wstring(winrt::get_class_name(target)).c_str(), s.x,
+                   rt ? std::wstring(winrt::get_class_name(rt)).c_str() : L"none",
+                   target.ScaleTransition() ? L"yes" : L"no");
+        }
+
+        // Preferred: the Scale facade with XAML's implicit ScaleTransition.
+        try
+        {
+            b.originalScale = target.Scale();
+            b.originalCenter = target.CenterPoint();
+            b.originalTransition = target.ScaleTransition();
+            wux::Vector3Transition transition;
+            transition.Duration(std::chrono::milliseconds(170));
+            target.ScaleTransition(transition);
+            b.target = winrt::make_weak(target);
+            b.facade = true;
+            b.current = 1.0;
+            return true;
+        }
+        catch (...)
+        {
+            static int logged = 0;
+            if (logged++ < 2) TapLog(L"dock: Scale facade refused (0x%08X), using a storyboard", static_cast<unsigned>(winrt::to_hresult()));
+            try { if (b.originalTransition || target.ScaleTransition()) target.ScaleTransition(b.originalTransition); } catch (...) {}
+        }
+
+        // Fallback: a ScaleTransform after Explorer's own transform, around the bottom centre.
+        b.facade = false;
         b.scale = wux::Media::ScaleTransform();
         b.originalTransform = target.RenderTransform();
-        b.originalOrigin = target.RenderTransformOrigin();
+        const auto origin = target.RenderTransformOrigin();
         if (auto fe = target.try_as<wux::FrameworkElement>())
         {
             const double w = fe.ActualWidth(), h = fe.ActualHeight();
-            b.scale.CenterX(w / 2 - b.originalOrigin.X * w);
-            b.scale.CenterY(h - b.originalOrigin.Y * h);
+            b.scale.CenterX(w / 2 - origin.X * w);
+            b.scale.CenterY(h - origin.Y * h);
         }
         if (b.originalTransform)
         {
@@ -438,17 +763,33 @@ namespace
         b.target = winrt::make_weak(target);
         b.current = 1.0;
         b.story = nullptr;
-        b.animX = nullptr;
-        b.animY = nullptr;
+        b.animX = b.animY = nullptr;
         return true;
     }
 
-    void Animate(DockButton& b, const wux::FrameworkElement& button, double to)
+    void StartSettle(const std::shared_ptr<DockButton>& b);
+
+    void Animate(const std::shared_ptr<DockButton>& bp, const wux::FrameworkElement& button, double to)
     {
         using namespace wux::Media::Animation;
-        if (!EnsureTransform(b, button)) return;
-        if (std::fabs(to - b.current) < 0.001) return;
+        DockButton& b = *bp;
+        if (std::fabs(to - b.current) < 0.004) return;
+        if (!EnsureTarget(b, button)) return;
         b.current = to;
+        if (to > 1.001) EnsureCrisp(b);
+        else StartSettle(bp);   // back to normal size: Explorer's own bitmap returns once it has shrunk
+
+        auto target = b.target.get();
+        if (!target) return;
+        if (b.facade)
+        {
+            // Bottom centre, so the icon rises out of the bar. Cheap to refresh every time.
+            if (auto fe = target.try_as<wux::FrameworkElement>())
+                target.CenterPoint({ static_cast<float>(fe.ActualWidth() / 2), static_cast<float>(fe.ActualHeight()), 0.0f });
+            const float s = static_cast<float>(to);
+            target.Scale({ b.originalScale.x * s, b.originalScale.y * s, b.originalScale.z });
+            return;
+        }
 
         if (!b.story)
         {
@@ -456,7 +797,7 @@ namespace
             for (auto* slot : { &b.animX, &b.animY })
             {
                 DoubleAnimation anim;
-                anim.Duration(wux::DurationHelper::FromTimeSpan(std::chrono::milliseconds(120)));
+                anim.Duration(wux::DurationHelper::FromTimeSpan(std::chrono::milliseconds(170)));
                 CubicEase ease;
                 ease.EasingMode(EasingMode::EaseOut);
                 anim.EasingFunction(ease);
@@ -468,7 +809,6 @@ namespace
         }
         else
         {
-            // Retarget mid-way: start from where the icon is now, not from the old base value.
             const double x = b.scale.ScaleX(), y = b.scale.ScaleY();
             b.story.Stop();
             b.scale.ScaleX(x);
@@ -481,7 +821,6 @@ namespace
 
     void HideHighlight(DockButton& b, const wux::FrameworkElement& button)
     {
-        if (b.restoreTimer) b.restoreTimer.Stop();
         if (b.highlightHidden) return;
         auto hl = b.highlight.get();
         if (!hl)
@@ -497,7 +836,6 @@ namespace
 
     void ShowHighlight(DockButton& b)
     {
-        if (b.restoreTimer) b.restoreTimer.Stop();
         if (!b.highlightHidden) return;
         b.highlightHidden = false;
         if (auto hl = b.highlight.get())
@@ -511,67 +849,134 @@ namespace
         b.highlightLocal = nullptr;
     }
 
-    // Recompute the scale of every button on the same taskbar as `anchor`.
-    void Retarget(const std::shared_ptr<DockButton>& anchor)
+    // A moment after a button is left / shrinks: show its highlight again and hand the icon
+    // bitmap back, once the highlight's own fade-out and our shrink have finished unseen.
+    void StartSettle(const std::shared_ptr<DockButton>& b)
     {
-        auto frame = anchor->frame.get();
-        const double peak = g_dockScale.load() / 100.0;
-        const auto all = DockSnapshot();
-
-        // Which button on this taskbar is under the pointer, and where is it?
-        wux::FrameworkElement focus{ nullptr };
-        double focusX = 0, focusW = 1;
-        for (auto& b : all)
+        try
         {
-            if (!b->hooked || !b->hovered || b->frame.get() != frame) continue;
-            if (auto el = b->button.get())
+            if (!b->settleTimer)
             {
-                auto p = el.TransformToVisual(frame).TransformPoint({ 0, 0 });
-                focus = el;
-                focusW = (std::max)(1.0, el.ActualWidth());
-                focusX = p.X + focusW / 2;
-                break;
+                b->settleTimer = b->dq.CreateTimer();
+                b->settleTimer.Interval(std::chrono::milliseconds(260));
+                b->settleTimer.IsRepeating(false);
+                std::weak_ptr<DockButton> weak = b;
+                b->settleTimer.Tick([weak](auto&&, auto&&) {
+                    auto self = weak.lock();
+                    if (!self) return;
+                    try
+                    {
+                        if (!self->hovered) ShowHighlight(*self);
+                        if (self->current <= 1.001) RestoreSource(*self);
+                    }
+                    catch (...) {}
+                });
             }
+            b->settleTimer.Stop();
+            b->settleTimer.Start();
         }
+        catch (...) {}
+    }
 
-        for (auto& b : all)
+    // Every button on one taskbar takes its size from its distance to the pointer
+    // (pointerX in frame coordinates; NaN = the pointer has left the row).
+    void UpdateRow(const wux::FrameworkElement& frame, double pointerX, double unit)
+    {
+        const double peak = g_dockScale.load() / 100.0;
+        constexpr double kReach = 2.0;           // buttons: the swell fades out two icons away
+        constexpr double kPi = 3.14159265358979;
+        for (auto& b : DockSnapshot())
         {
             if (!b->hooked || b->frame.get() != frame || !b->dq || !b->dq.HasThreadAccess()) continue;
             auto el = b->button.get();
             if (!el) continue;
             double to = 1.0;
-            if (focus)
+            const double w = el.ActualWidth(), h = el.ActualHeight();
+            // Wide buttons (search box, widgets with text) keep their size.
+            if (!std::isnan(pointerX) && w > 0 && h > 0 && w <= h * 1.6)
             {
-                double d = 0;
-                if (el != focus)
-                {
-                    auto p = el.TransformToVisual(frame).TransformPoint({ 0, 0 });
-                    d = std::fabs(p.X + el.ActualWidth() / 2 - focusX) / focusW;
-                }
-                // Hovered: full size. Next door: 40 % of the growth. Two away: nothing.
-                const double share = d < 0.5 ? 1.0 : (std::max)(0.0, 1.0 - d * 0.6);
-                to = 1.0 + (peak - 1.0) * share;
+                const double d = std::fabs(pointerX - b->centerX) / (std::max)(1.0, unit);
+                if (d < kReach) to = 1.0 + (peak - 1.0) * 0.5 * (1.0 + std::cos(kPi * d / kReach));
             }
-            try { Animate(*b, el, to); } catch (...) {}
+            try { Animate(b, el, to); } catch (...) {}
         }
     }
 
-    void OnDockEnter(const std::shared_ptr<DockButton>& b)
+    // Row geometry, measured once when the pointer comes onto a taskbar (not on every move).
+    double MeasureRow(const wux::FrameworkElement& frame, const std::shared_ptr<DockButton>& under)
     {
-        b->hovered = true;
+        double unit = 44;
+        for (auto& b : DockSnapshot())
+        {
+            if (!b->hooked || b->frame.get() != frame || !b->dq || !b->dq.HasThreadAccess()) continue;
+            auto el = b->button.get();
+            if (!el) continue;
+            try
+            {
+                b->centerX = el.TransformToVisual(frame).TransformPoint({ static_cast<float>(el.ActualWidth() / 2), 0 }).X;
+                if (b == under) unit = el.ActualWidth();
+                // Warm the hi-res icon cache before anything is magnified.
+                if (auto img = b->image.get()) RequestIcon(*b, WantedPixels(img));
+            }
+            catch (...) {}
+        }
+        return unit;
+    }
+
+    struct RowPointer
+    {
+        winrt::weak_ref<wux::FrameworkElement> frame;
+        double x = 0;
+        double unit = 44;
+    };
+    RowPointer t_row;   // the pointer on the taskbar row (UI thread only)
+
+    double PointerX(const wux::FrameworkElement& frame, const wux::Input::PointerRoutedEventArgs& args)
+    {
+        return args.GetCurrentPoint(frame).Position().X;
+    }
+
+    void OnDockEnter(const std::shared_ptr<DockButton>& b, const wux::Input::PointerRoutedEventArgs& args)
+    {
         if (!b->hooked) return;
         try
         {
-            // One pointer: if another button on this taskbar missed its exit, it isn't hovered any more.
             auto frame = b->frame.get();
+            auto el = b->button.get();
+            if (!el) return;
+            const bool wasHovered = b->hovered;
+            b->hovered = true;
+            // One pointer: if another button on this taskbar missed its exit, it isn't hovered any more.
+            bool rowActive = false;
             for (auto& other : DockSnapshot())
             {
-                if (other == b || !other->hovered || other->frame.get() != frame || !other->dq || !other->dq.HasThreadAccess()) continue;
+                if (other == b || other->frame.get() != frame || !other->dq || !other->dq.HasThreadAccess()) continue;
+                if (other->current > 1.001) rowActive = true;
+                if (!other->hovered) continue;
                 other->hovered = false;
-                ShowHighlight(*other);
+                StartSettle(other);
             }
-            if (auto el = b->button.get()) HideHighlight(*b, el);
-            Retarget(b);
+            if (!wasHovered && b->settleTimer) b->settleTimer.Stop();
+            HideHighlight(*b, el);
+            if (!rowActive || t_row.frame.get() != frame) t_row.unit = MeasureRow(frame, b);
+            t_row.frame = frame ? winrt::make_weak(frame) : winrt::weak_ref<wux::FrameworkElement>{};
+            t_row.x = PointerX(frame, args);
+            UpdateRow(frame, t_row.x, t_row.unit);
+        }
+        catch (...) {}
+    }
+
+    void OnDockMove(const std::shared_ptr<DockButton>& b, const wux::Input::PointerRoutedEventArgs& args)
+    {
+        if (!b->hooked) return;
+        if (!b->hovered) { OnDockEnter(b, args); return; }
+        try
+        {
+            auto frame = b->frame.get();
+            const double x = PointerX(frame, args);
+            if (std::fabs(x - t_row.x) < 1.0) return;   // sub-pixel jiggle: nothing to do
+            t_row.x = x;
+            UpdateRow(frame, x, t_row.unit);
         }
         catch (...) {}
     }
@@ -592,27 +997,21 @@ namespace
         catch (...) {}
         b->hovered = false;
         if (!b->hooked) return;
-        // Let the highlight's own fade-out finish unseen before showing it again.
-        try
-        {
-            if (!b->restoreTimer)
-            {
-                b->restoreTimer = b->dq.CreateTimer();
-                b->restoreTimer.Interval(std::chrono::milliseconds(250));
-                b->restoreTimer.IsRepeating(false);
-                std::weak_ptr<DockButton> weak = b;
-                b->restoreTimer.Tick([weak](auto&&, auto&&) {
-                    if (auto self = weak.lock()) { try { if (!self->hovered) ShowHighlight(*self); } catch (...) {} }
-                });
-            }
-            b->restoreTimer.Start();
-        }
-        catch (...) {}
-        // Moving straight onto the next button fires its Enter right after this Exit; retarget a
-        // moment later so the icons flow over instead of dipping back to normal in between.
+        StartSettle(b);
+        // Moving straight onto the next button fires its Enter right after this Exit; only when no
+        // button on the taskbar is under the pointer any more does the row settle back.
         std::weak_ptr<DockButton> weak = b;
         b->dq.TryEnqueue(winrt::Windows::System::DispatcherQueuePriority::Low, [weak] {
-            if (auto self = weak.lock()) { try { if (self->hooked) Retarget(self); } catch (...) {} }
+            auto self = weak.lock();
+            if (!self || !self->hooked) return;
+            try
+            {
+                auto frame = self->frame.get();
+                for (auto& other : DockSnapshot())
+                    if (other->hovered && other->frame.get() == frame) return;
+                UpdateRow(frame, std::numeric_limits<double>::quiet_NaN(), t_row.unit);
+            }
+            catch (...) {}
         });
     }
 
@@ -622,15 +1021,28 @@ namespace
         auto el = b->button.get();
         if (!el) return;
         std::weak_ptr<DockButton> weak = b;
+        using Args = wux::Input::PointerRoutedEventArgs;
         b->onEnter = winrt::box_value(wux::Input::PointerEventHandler(
-            [weak](auto&&, auto&&) { if (auto self = weak.lock()) OnDockEnter(self); }));
+            [weak](auto&&, Args const& args) { if (auto self = weak.lock()) OnDockEnter(self, args); }));
+        b->onMove = winrt::box_value(wux::Input::PointerEventHandler(
+            [weak](auto&&, Args const& args) { if (auto self = weak.lock()) OnDockMove(self, args); }));
         b->onLeave = winrt::box_value(wux::Input::PointerEventHandler(
-            [weak](auto&&, wux::Input::PointerRoutedEventArgs const& args) { if (auto self = weak.lock()) OnDockExit(self, args); }));
+            [weak](auto&&, Args const& args) { if (auto self = weak.lock()) OnDockExit(self, args); }));
         // handledEventsToo: the button's own template may mark pointer events handled.
         el.AddHandler(wux::UIElement::PointerEnteredEvent(), b->onEnter, true);
+        el.AddHandler(wux::UIElement::PointerMovedEvent(), b->onMove, true);
         el.AddHandler(wux::UIElement::PointerExitedEvent(), b->onLeave, true);
         el.AddHandler(wux::UIElement::PointerCanceledEvent(), b->onLeave, true);
         el.AddHandler(wux::UIElement::PointerCaptureLostEvent(), b->onLeave, true);
+        if (b->appId.empty())
+        {
+            // Windows 11 names taskbar app buttons "Appid: <AppUserModelID>" for UI Automation.
+            std::wstring id(wux::Automation::AutomationProperties::GetAutomationId(el));
+            if (id.rfind(L"Appid: ", 0) == 0) b->appId = id.substr(7);
+            static int logged = 0;
+            if (b->type == L"Taskbar.TaskListButton" && logged++ < 4)
+                TapLog(L"dock: app button automationId=\"%s\"%s", id.c_str(), b->appId.empty() ? L" (no app id: icon stays Explorer's bitmap)" : L"");
+        }
         b->hooked = true;
         b->hovered = false;
     }
@@ -645,39 +1057,47 @@ namespace
             try
             {
                 el.RemoveHandler(wux::UIElement::PointerEnteredEvent(), b.onEnter);
+                el.RemoveHandler(wux::UIElement::PointerMovedEvent(), b.onMove);
                 el.RemoveHandler(wux::UIElement::PointerExitedEvent(), b.onLeave);
                 el.RemoveHandler(wux::UIElement::PointerCanceledEvent(), b.onLeave);
                 el.RemoveHandler(wux::UIElement::PointerCaptureLostEvent(), b.onLeave);
             }
             catch (...) {}
         }
-        b.onEnter = nullptr;
-        b.onLeave = nullptr;
+        b.onEnter = b.onMove = b.onLeave = nullptr;
+        try { if (b.settleTimer) b.settleTimer.Stop(); } catch (...) {}
+        b.settleTimer = nullptr;
         try { if (b.story) b.story.Stop(); } catch (...) {}
         b.story = nullptr;
-        b.animX = nullptr;
-        b.animY = nullptr;
+        b.animX = b.animY = nullptr;
         if (auto t = b.target.get())
         {
             try
             {
-                if (t.RenderTransform() == b.applied)
+                if (b.facade)
+                {
+                    t.ScaleTransition(b.originalTransition);   // no animation on the way out
+                    t.Scale(b.originalScale);
+                    t.CenterPoint(b.originalCenter);
+                }
+                else if (t.RenderTransform() == b.applied)
                 {
                     // Take Explorer's transform out of our group before handing it back.
                     if (auto g = b.applied.try_as<wux::Media::TransformGroup>()) g.Children().Clear();
                     t.RenderTransform(b.originalTransform);
-                    t.RenderTransformOrigin(b.originalOrigin);
                 }
             }
             catch (...) {}
         }
+        try { RestoreSource(b); } catch (...) {}
         b.target = nullptr;
+        b.facade = false;
+        b.originalTransition = nullptr;
         b.scale = nullptr;
         b.applied = nullptr;
         b.originalTransform = nullptr;
         b.current = 1.0;
         try { ShowHighlight(b); } catch (...) {}
-        b.restoreTimer = nullptr;
     }
 
     // On the button's own thread: hook or unhook it to match the setting.
@@ -704,10 +1124,11 @@ namespace
         }
     }
 
-    void TrackDockButton(InstanceHandle handle, const wux::FrameworkElement& button, const wux::FrameworkElement& frame)
+    void TrackDockButton(InstanceHandle handle, const std::wstring& type, const wux::FrameworkElement& button, const wux::FrameworkElement& frame)
     {
         auto b = std::make_shared<DockButton>();
         b->handle = handle;
+        b->type = type;
         b->button = winrt::make_weak(button);
         if (frame) b->frame = winrt::make_weak(frame);
         b->dq = winrt::Windows::System::DispatcherQueue::GetForCurrentThread();
@@ -721,7 +1142,8 @@ namespace
             count = g_dock.size();
         }
         static std::atomic<int> logged{ 0 };
-        if (logged.fetch_add(1) < 3) TapLog(L"dock: tracking taskbar app button (%zu so far)", count);
+        if (type != L"Taskbar.TaskListButton" || logged.fetch_add(1) < 3)
+            TapLog(L"dock: tracking %s (%zu so far)", type.c_str(), count);
         SyncButton(b);
     }
 
@@ -887,16 +1309,16 @@ namespace
                         if (UnderTaskbarBackground(relation.Parent, frame))
                             Track(element.Handle, name == L"BackgroundFill", frame);
                     }
-                    else if (type == L"Taskbar.TaskListButton")
+                    else if (IsDockType(type))
                     {
-                        InstanceHandle frame = FrameAbove(relation.Parent);
-                        if (frame) TrackButton(element.Handle, frame);
+                        InstanceHandle frame = FrameAbove(relation.Parent, type);
+                        if (frame) TrackButton(element.Handle, type, frame);
                     }
                 }
                 else if (mutation == Remove)
                 {
                     auto it = m_nodes.find(element.Handle);
-                    if (it != m_nodes.end() && it->second.type == L"Taskbar.TaskListButton") UntrackDockButton(element.Handle);
+                    if (it != m_nodes.end() && IsDockType(it->second.type)) UntrackDockButton(element.Handle);
                     m_nodes.erase(element.Handle);
                 }
             }
@@ -932,10 +1354,12 @@ namespace
         }
 
         // The TaskbarFrame a taskbar app button sits in (0 if it isn't on a taskbar, e.g. a flyout).
-        InstanceHandle FrameAbove(InstanceHandle handle)
+        InstanceHandle FrameAbove(InstanceHandle handle, const std::wstring& type)
         {
-            static std::atomic<int> logged{ 0 };
-            const bool log = logged.fetch_add(1) < 1;
+            // Log the ancestry once per button type, for debugging new Windows builds.
+            static std::vector<std::wstring> logged;   // UI thread
+            const bool log = std::find(logged.begin(), logged.end(), type) == logged.end() && logged.size() < 8;
+            if (log) logged.push_back(type);
             std::wstring chain;
             InstanceHandle found = 0;
             for (int depth = 0; depth < 40 && handle; ++depth)
@@ -946,11 +1370,11 @@ namespace
                 if (it->second.type == L"Taskbar.TaskbarFrame") { found = handle; break; }
                 handle = it->second.parent;
             }
-            if (log) TapLog(L"dock: Taskbar.TaskListButton%s%s", chain.substr(0, 400).c_str(), found ? L"" : L" (no TaskbarFrame above)");
+            if (log) TapLog(L"dock: %s%s%s", type.c_str(), chain.substr(0, 400).c_str(), found ? L"" : L" (no TaskbarFrame above)");
             return found;
         }
 
-        void TrackButton(InstanceHandle handle, InstanceHandle frameHandle)
+        void TrackButton(InstanceHandle handle, const std::wstring& type, InstanceHandle frameHandle)
         {
             auto obj = FromHandle(handle);
             auto button = obj ? obj.try_as<wux::FrameworkElement>() : nullptr;
@@ -961,7 +1385,7 @@ namespace
                 std::lock_guard lock(g_lock);
                 if (!g_dispatcher) g_dispatcher = winrt::Windows::System::DispatcherQueue::GetForCurrentThread();
             }
-            TrackDockButton(handle, button, frame);
+            TrackDockButton(handle, type, button, frame);
         }
 
         winrt::Windows::Foundation::IInspectable FromHandle(InstanceHandle handle)
