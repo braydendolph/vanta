@@ -31,8 +31,11 @@ public partial class App : Application
         }
 
         Engine.EnsureRunning();
+        Installer.EnsureStartMenuShortcut();
 
+        AppTheme.Load();
         Window = new MainWindow();
+        AppTheme.Apply();
         Window.Activate();
     }
 

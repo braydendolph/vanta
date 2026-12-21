@@ -63,7 +63,15 @@ jobs:
           Copy-Item build/Release/VantaEngine.exe dist/Vanta/
           Copy-Item build/Release/Vanta.Tap.dll dist/Vanta/
           Copy-Item README.md, LICENSE dist/Vanta/
+          Copy-Item installer/install.ps1, installer/Install.cmd dist/Vanta/
           Remove-Item dist/Vanta/*.pdb -ErrorAction SilentlyContinue
+          # Vanta uses no Windows AI/ML; fail if those payloads creep back in through a package update.
+          $ml = Get-ChildItem dist/Vanta -Recurse -Include onnxruntime*.dll, DirectML*.dll, Microsoft.Windows.AI*.dll, Microsoft.Windows.ML*.dll
+          if ($ml) { $ml | ForEach-Object { Write-Host "  unexpected: $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }; throw "AI/ML payloads found in the build" }
+          Write-Host "Largest files:"
+          Get-ChildItem dist/Vanta -Recurse -File | Sort-Object Length -Descending | Select-Object -First 12 |
+            ForEach-Object { Write-Host ("  {0,8:N1} MB  {1}" -f ($_.Length/1MB), $_.Name) }
+          Write-Host ("Folder total: {0:N1} MB" -f ((Get-ChildItem dist/Vanta -Recurse -File | Measure-Object Length -Sum).Sum/1MB))
           Compress-Archive -Path dist/Vanta -DestinationPath Vanta-portable-x64.zip
           Get-Item build/Release/VantaEngine.exe, build/Release/Vanta.Tap.dll, Vanta-portable-x64.zip |
             Format-Table Name, @{n='KB';e={[math]::Round($_.Length/1KB)}}

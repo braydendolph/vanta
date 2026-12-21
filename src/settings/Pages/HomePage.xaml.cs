@@ -37,7 +37,7 @@ public sealed partial class HomePage : Page
         var mem = Engine.MemoryMB();
         bool running = mem.HasValue;
 
-        StatusDot.Fill = new SolidColorBrush(!running ? Colors.IndianRed : _cfg.Paused ? Colors.Goldenrod : ColorHelper.FromArgb(255, 0x2F, 0xD3, 0x9A));
+        StatusDot.Fill = new SolidColorBrush(!running ? Colors.IndianRed : _cfg.Paused ? Colors.Goldenrod : AppTheme.AccentFor(ActualTheme));
         StatusText.Text = !running ? "Not running" : _cfg.Paused ? "Paused" : "Running";
         PauseButton.Content = !running ? "Start" : _cfg.Paused ? "Resume" : "Pause";
 

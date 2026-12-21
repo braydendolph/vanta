@@ -69,6 +69,8 @@ public sealed partial class BehaviorPage : Page
     private void Reset_Click(object sender, RoutedEventArgs e)
     {
         VantaConfig.ResetToDefaults();
+        AppTheme.Load();
+        AppTheme.Apply();
         Load();
         Say(InfoBarSeverity.Success, "All settings are back to their defaults.");
     }
