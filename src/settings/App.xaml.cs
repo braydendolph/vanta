@@ -70,6 +70,8 @@ public partial class App : Application
         Window = new MainWindow();
         AppTheme.Apply();
         Window.Activate();
+        // Vanta.exe --page folders: open on a given page (used by the tray menu and tests).
+        if (Value(cmd, "--page") is { } page) Window.NavigateTo(page.ToLowerInvariant());
     }
 
     private void OpenLauncher()

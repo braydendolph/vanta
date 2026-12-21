@@ -167,6 +167,10 @@ jobs:
           Set-Cfg 'b' 'glass'
           Start-Process dist/Vanta/Vanta.exe -ArgumentList '--launcher' | Out-Null
           Start-Sleep 8; Shot 'launcher-glass'
+          Get-Process Vanta -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+          Set-Cfg 'b' 'clear'
+          Start-Process dist/Vanta/Vanta.exe -ArgumentList '--page', 'folders' | Out-Null
+          Start-Sleep 10; Shot 'settings-folders'
           Get-Process Vanta, VantaEngine -ErrorAction SilentlyContinue | Stop-Process -Force
           Get-Content "$env:LOCALAPPDATA\Vanta\popup.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           Remove-Item $f -Recurse -Force
