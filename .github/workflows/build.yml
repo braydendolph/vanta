@@ -131,6 +131,7 @@ jobs:
           $i = New-Object System.Drawing.Icon $ico.FullName, 256, 256
           Write-Host "icon loads: $($i.Width)x$($i.Height)"
           Copy-Item $ico.FullName "$shots/style-b.ico"
+          Write-Host "SHOT-BEGIN style-b-ico"; Write-Host ([Convert]::ToBase64String([IO.File]::ReadAllBytes($ico.FullName))); Write-Host "SHOT-END style-b-ico"
 
           Set-Cfg 'a' 'glass'
           Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons' -Wait
@@ -149,7 +150,13 @@ jobs:
             $bnd = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $bnd.Width, $bnd.Height
             $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($bnd.Location, [System.Drawing.Point]::Empty, $bnd.Size)
-            $bmp.Save("$shots/$name.png"); $g.Dispose(); $bmp.Dispose()
+            $bmp.Save("$shots/$name.png"); $g.Dispose()
+            # A small JPEG copy in the log too (base64), so the shot can be checked without the artifact.
+            $sw = 760; $sh = [int]($bnd.Height * $sw / $bnd.Width)
+            $small = New-Object System.Drawing.Bitmap $bmp, $sw, $sh
+            $ms = New-Object System.IO.MemoryStream; $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "SHOT-BEGIN $name"; Write-Host ([Convert]::ToBase64String($ms.ToArray())); Write-Host "SHOT-END $name"
+            $small.Dispose(); $bmp.Dispose()
           }
           foreach ($look in 'clear', 'glass', 'blur') {
             Set-Cfg 'b' $look
