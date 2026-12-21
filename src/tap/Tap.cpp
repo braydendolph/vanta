@@ -246,7 +246,8 @@ namespace
         static ULONGLONG windowStart = 0;
         static int inWindow = 0;
         // Leaked on purpose: no WinRT release from a static destructor while Explorer exits.
-        static auto& trailing = *new winrt::Windows::System::DispatcherQueueTimer{ nullptr };
+        struct TimerBox { winrt::Windows::System::DispatcherQueueTimer timer{ nullptr }; };
+        static auto& trailing = (new TimerBox)->timer;
         const ULONGLONG now = GetTickCount64();
         if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
         if (++inWindow > 10)
