@@ -264,7 +264,13 @@ namespace vanta
                              : state == BarState::Maximized ? cfg.maximized
                              : cfg.desktop;
 
-            const Look accent = hookPaints ? Look{ LookMode::Clear, 0 } : want;
+            // With the hook painting, the window itself is normally kept clear. Glass and Blur
+            // are the exception: their blur comes from DWM (acrylic accent) and the hook just
+            // makes the XAML fill see-through. A XAML HostBackdrop acrylic turned solid black as
+            // soon as the taskbar was clicked (activation drops the host backdrop), while a DWM
+            // accent survives activation and is re-asserted by Reapply anyway.
+            const bool dwmBlur = want.mode == LookMode::Glass || want.mode == LookMode::Blur;
+            const Look accent = hookPaints && !dwmBlur ? Look{ LookMode::Clear, 0 } : want;
             if (!bar.applied || !SameLook(want, bar.look) || !SameLook(accent, bar.accent))
             {
                 bar.look = want;

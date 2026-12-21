@@ -5,8 +5,8 @@
 // loads this DLL through Windows' XAML diagnostics interface (InitializeXamlDiagnosticsEx).
 // We watch the taskbar's visual tree and repaint those rectangles ourselves:
 //   Clear  -> fully transparent
-//   Glass  -> acrylic with no tint: practically see-through, faint blur
-//   Blur   -> acrylic with the chosen tint
+//   Glass  -> transparent; the engine's DWM acrylic accent gives the faint blur
+//   Blur   -> transparent; the engine's DWM acrylic accent carries blur + tint
 //   Tint   -> plain colour
 // and show or hide the thin border line. Each taskbar gets the look the engine picked for
 // its monitor (shared memory "Vanta.Tap.State").
@@ -88,6 +88,7 @@ namespace
         winrt::weak_ref<Shape> shape;
         winrt::weak_ref<wux::FrameworkElement> frame;   // the TaskbarFrame it sits in, for locating its monitor
         wux::Media::Brush original{ nullptr };
+        wux::Media::Brush ours{ nullptr };          // the brush we assigned last (UI thread only)
     };
 
     struct Stroke
@@ -104,6 +105,7 @@ namespace
     HANDLE g_rehideEvent = nullptr;
     HANDLE g_applyEvent = nullptr;
     bool g_watcherStarted = false;
+    bool g_painting = false;         // UI thread: we are assigning Fill ourselves
 
     TapState ReadState()
     {
@@ -131,30 +133,36 @@ namespace
             static_cast<uint8_t>(argb >> 8), static_cast<uint8_t>(argb));
     }
 
+    // Why Glass/Blur are NOT painted with a XAML AcrylicBrush any more:
+    // AcrylicBrush(HostBackdrop) samples the "host backdrop" DWM hands to the window. That
+    // backdrop only exists while Explorer's own system backdrop is on; with our Clear accent it
+    // is gone, and the moment the taskbar window gets activated (a click on it) XAML re-renders
+    // the brush against an empty backdrop -> solid black, and it stays black.
+    // So for Glass/Blur the blur comes from DWM instead: the engine gives those taskbars an
+    // ACCENT_ENABLE_ACRYLICBLURBEHIND accent (re-asserted on activation and every second),
+    // and here we just make Explorer's XAML fill see-through so that blur shows. A transparent
+    // SolidColorBrush can never turn black, whatever happens to focus.
     wux::Media::Brush MakeBrush(int mode, DWORD argb)
     {
         using namespace wux::Media;
         switch (mode)
         {
-        case TapGlass:
-        case TapBlur:
-        {
-            AcrylicBrush brush;
-            brush.BackgroundSource(AcrylicBackgroundSource::HostBackdrop);
-            const double tint = mode == TapGlass ? 0.0 : ((argb >> 24) & 0xFF) / 255.0;
-            brush.TintColor(ColorOf(mode == TapGlass ? 0xFF000000 : (argb | 0xFF000000)));
-            brush.TintOpacity(tint);
-            brush.TintLuminosityOpacity(winrt::Windows::Foundation::IReference<double>(mode == TapGlass ? 0.0 : tint * 0.6));
-            brush.FallbackColor(ColorOf(mode == TapGlass ? 0x10000000 : argb));
-            return brush;
-        }
         case TapTint:
             return SolidColorBrush(ColorOf(argb));
+        case TapGlass:
+        case TapBlur:   // tint is applied by the DWM accent, not here
         case TapClear:
         default:
             return SolidColorBrush(winrt::Windows::UI::Colors::Transparent());
         }
     }
+
+    // What we last painted, so a Fill change we did not make can be spotted and undone.
+    struct Painted
+    {
+        int mode = -1;
+        DWORD argb = 0;
+    };
 
     // Which monitor's look applies to this taskbar? Find where it is on screen.
     const TapBar* BarFor(const Fill& fill, const TapState& state)
@@ -193,6 +201,56 @@ namespace
         return TRUE;
     }
 
+    void RememberOurs(const Shape& shape, const wux::Media::Brush& brush)
+    {
+        std::lock_guard lock(g_lock);
+        for (auto& f : g_fills)
+            if (auto s = f.shape.get(); s && s == shape) f.ours = brush;
+    }
+
+    void ApplyAll();
+
+    // Explorer re-assigns BackgroundFill on some state changes (activation, theme, hover).
+    // When that happens while we are in charge, keep its new brush as the one to restore
+    // later and put ours straight back.
+    void OnFillChanged(const wux::DependencyObject& sender, const wux::DependencyProperty&)
+    {
+        if (g_painting) return;
+        auto shape = sender.try_as<Shape>();
+        if (!shape) return;
+        bool reapply = false;
+        {
+            std::lock_guard lock(g_lock);
+            if (!g_active) return;
+            for (auto& f : g_fills)
+            {
+                auto s = f.shape.get();
+                if (!s || s != shape || !f.ours) continue;
+                auto current = shape.Fill();
+                if (current == f.ours) continue;
+                f.original = current;
+                reapply = true;
+            }
+        }
+        // Guard against a tug-of-war with Explorer: at most 10 repaints per second.
+        static ULONGLONG windowStart = 0;
+        static int inWindow = 0;
+        const ULONGLONG now = GetTickCount64();
+        if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
+        if (reapply && ++inWindow <= 10)
+        {
+            static std::atomic<int> logged{ 0 };
+            if (++logged <= 10) TapLog(L"Explorer replaced the taskbar background; painting it again");
+            // Not from inside Explorer's own property change: queue it on the UI thread.
+            winrt::Windows::System::DispatcherQueue dq{ nullptr };
+            {
+                std::lock_guard lock(g_lock);
+                dq = g_dispatcher;
+            }
+            if (!dq || !dq.TryEnqueue([] { ApplyAll(); })) ApplyAll();
+        }
+    }
+
     // Runs on Explorer's UI thread.
     void ApplyAll()
     {
@@ -209,7 +267,7 @@ namespace
         if (!active)
         {
             for (auto& f : fills)
-                if (auto s = f.shape.get()) { try { s.Fill(f.original); s.Opacity(1.0); } catch (...) {} }
+                if (auto s = f.shape.get()) { try { s.Fill(f.original); s.Opacity(1.0); RememberOurs(s, nullptr); } catch (...) {} }
             for (auto& st : strokes)
                 if (auto e = st.element.get()) { try { e.Opacity(1.0); } catch (...) {} }
             EnumWindows(SetTaskbarBorder, 1);
@@ -218,6 +276,7 @@ namespace
 
         const TapState state = ReadState();
         const bool border = state.border != 0;
+        g_painting = true;
         for (auto& f : fills)
         {
             auto s = f.shape.get();
@@ -225,12 +284,14 @@ namespace
             try
             {
                 const TapBar* bar = BarFor(f, state);
-                if (!bar || bar->mode == TapNormal) s.Fill(f.original);
-                else s.Fill(MakeBrush(bar->mode, bar->argb));
+                wux::Media::Brush brush = (!bar || bar->mode == TapNormal) ? f.original : MakeBrush(bar->mode, bar->argb);
+                s.Fill(brush);
                 s.Opacity(1.0);
+                RememberOurs(s, (!bar || bar->mode == TapNormal) ? nullptr : brush);
             }
             catch (...) {}
         }
+        g_painting = false;
         for (auto& st : strokes)
             if (auto e = st.element.get()) { try { e.Opacity(border ? 1.0 : 0.0); } catch (...) {} }
         EnumWindows(SetTaskbarBorder, border ? 1 : 0);
@@ -395,6 +456,8 @@ namespace
                 Fill f;
                 f.shape = winrt::make_weak(shape);
                 f.original = shape.Fill();
+                try { shape.RegisterPropertyChangedCallback(Shape::FillProperty(), &OnFillChanged); }
+                catch (...) {}
                 if (auto frameObj = FromHandle(frameHandle))
                     if (auto fe = frameObj.try_as<wux::FrameworkElement>()) f.frame = winrt::make_weak(fe);
                 std::lock_guard lock(g_lock);

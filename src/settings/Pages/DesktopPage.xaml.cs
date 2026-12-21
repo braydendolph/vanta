@@ -19,6 +19,8 @@ public sealed partial class DesktopPage : Page
         for (char k = 'A'; k <= 'Z'; k++) KeyBox.Items.Add(k.ToString());
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SavePeek(); };
         Loaded += (_, _) => Load();
+        // Leaving the page within the save delay must not lose a change.
+        Unloaded += (_, _) => { if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SavePeek(); } };
     }
 
     private void Load()
