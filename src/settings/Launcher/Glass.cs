@@ -263,31 +263,31 @@ internal static class Motion
         Size();
     }
 
-    /// <summary>A soft shadow under a text block (keeps white labels readable on any wallpaper).</summary>
+    /// <summary>
+    /// A soft shadow under a text block (keeps white labels readable on any wallpaper): copies of
+    /// the text in translucent black, a pixel down and around it, under the real text. Plain XAML,
+    /// so it always lines up exactly with the text.
+    /// </summary>
     public static Grid WithTextShadow(TextBlock text, float blur = 5, float opacity = 0.65f)
     {
-        var shadowHost = new Canvas { IsHitTestVisible = false };
-        var host = new Grid { Children = { shadowHost, text } };
-        var c = V(text).Compositor;
-        var sprite = c.CreateSpriteVisual();
-        var shadow = c.CreateDropShadow();
-        shadow.BlurRadius = blur;
-        shadow.Offset = new Vector3(0, 1, 0);
-        shadow.Color = Windows.UI.Color.FromArgb((byte)(255 * opacity), 0, 0, 0);
-        sprite.Shadow = shadow;
-        ElementCompositionPreview.SetElementChildVisual(shadowHost, sprite);
-        void Sync()
+        var host = new Grid { HorizontalAlignment = text.HorizontalAlignment, VerticalAlignment = text.VerticalAlignment };
+        (double X, double Y, double A)[] layers = { (0, 1, 0.55), (0, 1.5, 0.25), (0.6, 1, 0.18), (-0.6, 1, 0.18) };
+        foreach (var (x, y, a) in layers)
         {
-            try
+            var copy = new TextBlock
             {
-                shadow.Mask = text.GetAlphaMask();
-                sprite.Size = new Vector2((float)text.ActualWidth, (float)text.ActualHeight);
-                var off = text.TransformToVisual(host).TransformPoint(new Windows.Foundation.Point(0, 0));
-                sprite.Offset = new Vector3((float)off.X, (float)off.Y, 0);
-            }
-            catch { }
+                FontSize = text.FontSize, FontWeight = text.FontWeight, FontFamily = text.FontFamily,
+                TextAlignment = text.TextAlignment, TextWrapping = text.TextWrapping, TextTrimming = text.TextTrimming,
+                MaxLines = text.MaxLines, Width = text.Width, HorizontalAlignment = text.HorizontalAlignment,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb((byte)(255 * a * opacity / 0.65f), 0, 0, 0)),
+                RenderTransform = new TranslateTransform { X = x, Y = y },
+                IsHitTestVisible = false,
+            };
+            copy.SetBinding(TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding { Source = text, Path = new PropertyPath("Text") });
+            host.Children.Add(copy);
         }
-        text.SizeChanged += (_, _) => Sync();
+        host.Children.Add(text);
+        _ = blur;
         return host;
     }
 
