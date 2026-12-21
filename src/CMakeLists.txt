@@ -24,7 +24,7 @@ add_executable(VantaEngine WIN32
     engine/TapInjector.cpp
     engine/Tray.cpp
     engine/engine.rc)
-target_link_libraries(VantaEngine PRIVATE dwmapi shell32 user32 advapi32 ole32)
+target_link_libraries(VantaEngine PRIVATE dwmapi shell32 user32 gdi32 advapi32 ole32 oleaut32)
 # The manifest is embedded from engine.rc.
 target_link_options(VantaEngine PRIVATE /MANIFEST:NO)
 

@@ -225,15 +225,22 @@ namespace
             g_hotkeyRegistered = RegisterHotKey(g_wnd, kHotkeyPeek, g_cfg.peekModifiers | MOD_NOREPEAT, g_cfg.peekKey) != FALSE;
     }
 
+    // Peek shows and hides with the cascade effect when it's on.
+    void PeekSetIcons(bool visible)
+    {
+        if (g_cfg.peekCascade) desktop::SetIconsVisibleAnimated(visible);
+        else desktop::SetIconsVisible(visible);
+    }
+
     void Peek()
     {
         if (desktop::IconsVisible())
         {
             KillTimer(g_wnd, kTimerPeekHide);
-            desktop::SetIconsVisible(false);
+            PeekSetIcons(false);
             return;
         }
-        desktop::SetIconsVisible(true);
+        PeekSetIcons(true);
         folders::Invalidate(400);   // the icons are back: read the folder positions again
         if (g_cfg.peekSeconds > 0)
             SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
@@ -342,6 +349,7 @@ namespace
 
     void Shutdown(bool restoreIcons)
     {
+        desktop::ResetIconRegion();   // never leave a half-finished Peek wave behind
         EffectsOff();
         StopPeek();
         StopMouseHook();
@@ -388,7 +396,7 @@ namespace
                 return 0;
             case kTimerPeekHide:
                 KillTimer(hwnd, kTimerPeekHide);
-                if (g_cfg.icons == IconMode::Peek) desktop::SetIconsVisible(false);
+                if (g_cfg.icons == IconMode::Peek) PeekSetIcons(false);
                 return 0;
             case kTimerExplorer:
                 KillTimer(hwnd, kTimerExplorer);
@@ -494,6 +502,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     ChangeWindowMessageFilterEx(g_wnd, g_taskbarCreated, MSGFLT_ALLOW, nullptr);
 
     g_vantaHidIcons = GetPrivateProfileIntW(L"State", L"VantaHidIcons", 0, Config::Path().c_str()) != 0;
+    desktop::ResetIconRegion();   // a crash mid-Peek-wave could have left part of the icon list clipped
     ApplyConfig();
 
     // The engine keeps almost nothing in memory once it is idle.

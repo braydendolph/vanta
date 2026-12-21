@@ -43,6 +43,11 @@ namespace vanta
         bool folderGrids = true;       // "Vanta folders": double-click a desktop folder opens Vanta's folder window
         wchar_t folderStyle = L'b';    // [Folders] Style: b glass tile, a Mac folder, c Windows folder
 
+        // [Effects] (each can be turned off; all follow Windows' "Animation effects")
+        bool taskbarSlide = true;      // auto-hide taskbar slides up when it appears
+        int taskbarSlideMs = 150;      // 80..600
+        bool peekCascade = true;       // Peek: icons appear / leave one after another
+
         static std::wstring Dir();
         static std::wstring Path();
 

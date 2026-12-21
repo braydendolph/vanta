@@ -8,6 +8,15 @@ namespace vanta::desktop
     bool IconsVisible();
     void SetIconsVisible(bool visible);
 
+    // Peek effect: icons appear (or leave) one after another in a wave from the top-left,
+    // within ~300 ms, by growing/shrinking the icon list's window region over the real icons
+    // (so what you see is always Explorer's own drawing). Falls back to an instant change when
+    // Windows' animation effects are off or the icons can't be read. Main thread only.
+    void SetIconsVisibleAnimated(bool visible);
+
+    // Removes any region a cut-short animation left on the icon list (start-up, shutdown).
+    void ResetIconRegion();
+
     // True when a point is on the desktop itself (wallpaper or icon area), not another window.
     // Cheap: safe to call from the low-level mouse hook.
     bool IsDesktopWindowAt(POINT pt);

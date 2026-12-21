@@ -92,6 +92,11 @@ StartColor=#00000000
 DockHover=0            ; app icons grow under the pointer (hook)
 DockScale=125          ; hovered icon size in percent, 110..140
 
+[Effects]              ; all on by default, all skipped when Windows animation effects are off
+TaskbarSlide=1         ; auto-hide reveal: the hook eases the taskbar content up (composition Translation.Y)
+TaskbarSlideMs=150     ; 80..600
+PeekCascade=1          ; Peek: icons appear/leave in a wave (engine grows/shrinks the icon list window region)
+
 [Desktop]
 Icons=0                ; 0 show, 1 quick hide, 2 peek
 PeekModifiers=3        ; Ctrl + Alt
