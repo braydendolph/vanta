@@ -280,7 +280,9 @@ namespace vanta
             if (TapState* st = SharedState())
             {
                 const int border = cfg.border ? 1 : 0;
-                bool differs = st->count != static_cast<int>(m_bars.size()) || st->border != border;
+                const int dock = cfg.dock ? 1 : 0;
+                bool differs = st->count != static_cast<int>(m_bars.size()) || st->border != border
+                            || st->dock != dock || st->dockScale != cfg.dockScale;
                 int n = 0;
                 for (const auto& bar : m_bars)
                 {
@@ -294,6 +296,8 @@ namespace vanta
                 }
                 st->count = n;
                 st->border = border;
+                st->dock = dock;
+                st->dockScale = cfg.dockScale;
                 if (differs || changed)
                 {
                     InterlockedIncrement(&st->version);

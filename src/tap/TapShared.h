@@ -36,4 +36,7 @@ struct TapState
     int border;     // 1 = keep the thin line along the taskbar's top edge
     int count;
     TapBar bars[8];
+    // Added in 0.2.2 (kept at the end so an older hook still reads the fields above unchanged).
+    int dock;       // 1 = Dock-style hover: app icons grow under the pointer instead of the highlight
+    int dockScale;  // size of the hovered icon in percent, 110..150
 };

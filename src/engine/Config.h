@@ -29,6 +29,8 @@ namespace vanta
         bool startState = true;
         bool border = false;          // thin line along the taskbar's top edge
         Look start{ LookMode::Blur, 0x33101418 };
+        bool dock = false;            // Dock-style hover: icons grow under the pointer
+        int dockScale = 130;          // percent, 110..150
 
         // [Desktop]
         IconMode icons = IconMode::Show;

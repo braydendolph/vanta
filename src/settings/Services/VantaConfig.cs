@@ -39,6 +39,10 @@ public sealed class VantaConfig
     public bool StartState { get; set; } = true;
     public bool Border { get; set; }
     public Look Start { get; set; } = new(LookMode.Blur, 0x33101418);
+    /// <summary>Dock-style hover: taskbar app icons grow under the pointer.</summary>
+    public bool DockHover { get; set; }
+    /// <summary>Size of the hovered icon in percent (110..150).</summary>
+    public int DockScale { get; set; } = 130;
 
     // [Desktop]
     public IconMode Icons { get; set; } = IconMode.Show;
@@ -61,6 +65,8 @@ public sealed class VantaConfig
         c.StartState = Bool(ini, "Taskbar", "StartState", c.StartState);
         c.Border = Bool(ini, "Taskbar", "Border", c.Border);
         c.Start = ReadLook(ini, "Start", c.Start);
+        c.DockHover = Bool(ini, "Taskbar", "DockHover", c.DockHover);
+        c.DockScale = Math.Clamp(Int(ini, "Taskbar", "DockScale", c.DockScale), 110, 150);
 
         c.Icons = (IconMode)Math.Clamp(Int(ini, "Desktop", "Icons", (int)c.Icons), 0, 2);
         c.PeekModifiers = (uint)Int(ini, "Desktop", "PeekModifiers", (int)c.PeekModifiers);
@@ -85,6 +91,8 @@ public sealed class VantaConfig
         ini.Set("Taskbar", "StartState", B(StartState));
         ini.Set("Taskbar", "Border", B(Border));
         WriteLook(ini, "Start", Start);
+        ini.Set("Taskbar", "DockHover", B(DockHover));
+        ini.Set("Taskbar", "DockScale", Math.Clamp(DockScale, 110, 150).ToString(CultureInfo.InvariantCulture));
 
         ini.Set("Desktop", "Icons", ((int)Icons).ToString(CultureInfo.InvariantCulture));
         ini.Set("Desktop", "PeekModifiers", PeekModifiers.ToString(CultureInfo.InvariantCulture));

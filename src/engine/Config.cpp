@@ -119,6 +119,8 @@ namespace vanta
         WritePrivateProfileStringW(L"Taskbar", L"StartState", b(startState), file.c_str());
         WritePrivateProfileStringW(L"Taskbar", L"Border", b(border), file.c_str());
         WriteLook(file, L"Start", start);
+        WritePrivateProfileStringW(L"Taskbar", L"DockHover", b(dock), file.c_str());
+        WritePrivateProfileStringW(L"Taskbar", L"DockScale", n(dockScale).c_str(), file.c_str());
 
         WritePrivateProfileStringW(L"Desktop", L"Icons", n(static_cast<int>(icons)).c_str(), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"PeekModifiers", n(static_cast<int>(peekModifiers)).c_str(), file.c_str());
@@ -147,6 +149,10 @@ namespace vanta
         startState = ReadBool(file, L"Taskbar", L"StartState", def.startState);
         border = ReadBool(file, L"Taskbar", L"Border", def.border);
         start = ReadLook(file, L"Start", def.start);
+        dock = ReadBool(file, L"Taskbar", L"DockHover", def.dock);
+        dockScale = ReadInt(file, L"Taskbar", L"DockScale", def.dockScale);
+        if (dockScale < 110) dockScale = 110;
+        if (dockScale > 150) dockScale = 150;
 
         int iconMode = ReadInt(file, L"Desktop", L"Icons", static_cast<int>(def.icons));
         icons = (iconMode >= 0 && iconMode <= 2) ? static_cast<IconMode>(iconMode) : def.icons;

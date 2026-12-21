@@ -21,6 +21,18 @@
                                Description="The thin line along the top edge of the taskbar.">
                     <ToggleSwitch x:Name="BorderSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="BorderSwitch_Toggled"/>
                 </c:SettingCard>
+                <c:SettingCard Header="Dock-style hover" Glyph="&#xE8A3;"
+                               Description="App icons grow out of the taskbar under the pointer, like the macOS Dock, instead of the highlight.">
+                    <ToggleSwitch x:Name="DockSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="DockSwitch_Toggled"/>
+                </c:SettingCard>
+                <c:SettingCard x:Name="DockSizeCard" Header="Hover size" Glyph="&#xE740;"
+                               Description="How big the icon under the pointer gets. Its neighbours grow a little less.">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Slider x:Name="DockSizeSlider" Width="180" Minimum="110" Maximum="150" StepFrequency="5"
+                                ValueChanged="DockSizeSlider_ValueChanged"/>
+                        <TextBlock x:Name="DockSizeText" Width="48" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </c:SettingCard>
                 <TextBlock Text="Looks" Style="{StaticResource SectionHeader}"/>
                 <c:LookEditor x:Name="DesktopLook" Glyph="&#xE7F4;" Header="Over the desktop"
                               Description="When no app fills the screen."/>
