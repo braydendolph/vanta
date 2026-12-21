@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using WinRT;
@@ -8,14 +7,14 @@ using WinRT;
 namespace Vanta.Launcher;
 
 /// <summary>
-/// Shared plumbing for the launcher and the folder popup: borderless, always on top, out of
-/// Alt+Tab, rounded, acrylic with a chosen tint, and closes itself when it loses focus.
+/// Shared plumbing for the launcher and the folder popup: borderless, per-pixel transparent
+/// (the glass shape is drawn by the window itself), always on top, out of Alt+Tab, reports
+/// when it loses focus, and takes requests from other Vanta.exe launches over WM_COPYDATA.
 /// </summary>
 internal sealed class PopupChrome
 {
     private readonly Window _window;
-    private DesktopAcrylicController? _acrylic;
-    private SystemBackdropConfiguration? _config;
+    private readonly SubclassProc _subclass;   // kept alive as long as the window
     private bool _closing;
     private bool _hidden;
     private bool _wasActive;
@@ -26,7 +25,12 @@ internal sealed class PopupChrome
     /// <summary>Raised when the popup loses focus (a click elsewhere). The owner closes or hides it.</summary>
     public event Action? Deactivated;
 
-    public PopupChrome(Window window, bool rounded)
+    /// <summary>A request from another launch (tag, text). Return true to accept it.</summary>
+    public Func<uint, string, bool>? Request { get; set; }
+
+    public bool IsHidden => _hidden;
+
+    public PopupChrome(Window window)
     {
         _window = window;
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
@@ -42,8 +46,15 @@ internal sealed class PopupChrome
         }
         aw.IsShownInSwitchers = false;
 
-        int round = rounded ? 2 : 1; // DWMWCP_ROUND : DWMWCP_DONOTROUND
-        DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int));
+        // No DWM corners, border or backdrop: the content draws its own rounded glass.
+        int noRound = 1; // DWMWCP_DONOTROUND
+        DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref noRound, sizeof(int));
+        int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(Hwnd, 34 /* DWMWA_BORDER_COLOR */, ref noBorder, sizeof(int));
+        window.SystemBackdrop = new TransparentBackdrop();
+
+        _subclass = WndProc;
+        SetWindowSubclass(Hwnd, _subclass, 1, 0);
 
         window.Activated += (_, e) =>
         {
@@ -56,12 +67,7 @@ internal sealed class PopupChrome
             if (_wasActive && !_closing && !_hidden && Environment.TickCount64 - _shownAt > 250)
                 Deactivated?.Invoke();
         };
-        window.Closed += (_, _) =>
-        {
-            _closing = true;
-            _acrylic?.Dispose();
-            _acrylic = null;
-        };
+        window.Closed += (_, _) => _closing = true;
     }
 
     public void Close()
@@ -79,35 +85,13 @@ internal sealed class PopupChrome
         _window.AppWindow.Hide();
     }
 
-    /// <summary>
-    /// Acrylic behind the whole window. Thin is the lighter, see-through variant Windows offers;
-    /// the blur radius itself is fixed by Windows.
-    /// </summary>
-    public void SetAcrylic(Windows.UI.Color tint, float tintOpacity, float luminosity, bool thin)
-    {
-        if (!DesktopAcrylicController.IsSupported()) return;
-        if (_acrylic is null)
-        {
-            EnsureDispatcherQueue();
-            _config = new SystemBackdropConfiguration { IsInputActive = true, Theme = SystemBackdropTheme.Dark };
-            _acrylic = new DesktopAcrylicController();
-            _acrylic.AddSystemBackdropTarget(_window.As<Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop>());
-            _acrylic.SetSystemBackdropConfiguration(_config);
-        }
-        _acrylic.Kind = thin ? DesktopAcrylicKind.Thin : DesktopAcrylicKind.Base;
-        _acrylic.TintColor = tint;
-        _acrylic.TintOpacity = tintOpacity;
-        _acrylic.LuminosityOpacity = luminosity;
-        _acrylic.FallbackColor = Windows.UI.Color.FromArgb(0xF0, tint.R, tint.G, tint.B);
-    }
-
     /// <summary>Makes sure the popup really is in front and focused, even when started by the engine.</summary>
     public void BringToFront()
     {
         _hidden = false;
         _wasActive = false;
         _shownAt = Environment.TickCount64;
-        _window.AppWindow.Show();
+        _window.AppWindow.Show(true);
         _window.Activate();
         // The engine hands us foreground rights (AllowSetForegroundWindow) when it starts or
         // wakes us, so this normally succeeds.
@@ -128,7 +112,63 @@ internal sealed class PopupChrome
 
     private static object? _dqController;
 
-    private static void EnsureDispatcherQueue()
+    /// <summary>Gives the idle, hidden process's memory back to Windows (it pages back in on use).</summary>
+    public static void TrimMemory()
+    {
+        try
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, -1, -1);
+        }
+        catch { }
+    }
+
+    // ---- requests from other launches ----
+
+    private const uint WM_COPYDATA = 0x004A;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct COPYDATASTRUCT { public nint dwData; public int cbData; public IntPtr lpData; }
+
+    private IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, UIntPtr data)
+    {
+        if (msg == WM_COPYDATA && lp != IntPtr.Zero && !_closing && Request is { } handler)
+        {
+            var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lp);
+            var text = cds.lpData == IntPtr.Zero ? "" : Marshal.PtrToStringUni(cds.lpData, Math.Max(0, cds.cbData / 2 - 1)) ?? "";
+            return handler((uint)cds.dwData, text) ? 1 : IntPtr.Zero;
+        }
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+
+    /// <summary>Sends a request to a running popup window. Used before the UI framework even starts.</summary>
+    public static bool Send(IntPtr hwnd, uint tag, string text)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        AllowSetForegroundWindow(pid);
+        var mem = Marshal.StringToHGlobalUni(text);
+        try
+        {
+            var cds = new COPYDATASTRUCT { dwData = (nint)tag, cbData = (text.Length + 1) * 2, lpData = mem };
+            return SendMessageTimeoutW(hwnd, WM_COPYDATA, IntPtr.Zero, ref cds, 0x0002 /* SMTO_ABORTIFHUNG */, 1500, out var ok) != IntPtr.Zero && ok != IntPtr.Zero;
+        }
+        finally { Marshal.FreeHGlobal(mem); }
+    }
+
+    public static IntPtr Find(string title) => FindWindowW("WinUIDesktopWin32WindowClass", title);
+
+    private delegate IntPtr SubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, UIntPtr data);
+    [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string? cls, string title);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint pid);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wp, ref COPYDATASTRUCT cds, uint flags, uint timeout, out IntPtr result);
+    [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
+
+    internal static void EnsureDispatcherQueue()
     {
         if (Windows.System.DispatcherQueue.GetForCurrentThread() != null || _dqController != null) return;
         var options = new DispatcherQueueOptions { dwSize = Marshal.SizeOf<DispatcherQueueOptions>(), threadType = 2, apartmentType = 2 };

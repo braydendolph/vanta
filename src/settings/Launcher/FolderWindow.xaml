@@ -2,45 +2,55 @@
     x:Class="Vanta.Launcher.FolderWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:l="using:Vanta.Launcher"
     Title="Vanta folder">
 
-    <Grid x:Name="Root" Background="Transparent" RequestedTheme="Dark" Padding="12,10,12,8"
-          PreviewKeyDown="Root_PreviewKeyDown">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <!-- The window is transparent; everything visible is the rounded glass card. -->
+    <Grid x:Name="Root" Background="Transparent" Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid x:Name="Card">
+            <Grid x:Name="Shadow" IsHitTestVisible="False"/>
 
-        <TextBlock x:Name="TitleText" HorizontalAlignment="Center" Margin="0,4,0,8" FontSize="17" FontWeight="SemiBold"
-                   TextTrimming="CharacterEllipsis"/>
+            <Grid x:Name="Bubble" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <!-- What was on screen behind the card, blurred by the glass brush above it. -->
+                <Canvas IsHitTestVisible="False">
+                    <Image x:Name="Snapshot" Stretch="Fill"/>
+                </Canvas>
+                <Border x:Name="Glass" CornerRadius="26" IsHitTestVisible="False"/>
+                <Border x:Name="Rim" CornerRadius="26" BorderThickness="1" IsHitTestVisible="False"/>
 
-        <GridView x:Name="Items" Grid.Row="1" HorizontalAlignment="Center" Background="Transparent"
-                  SelectionMode="None" IsItemClickEnabled="True" ItemClick="Items_ItemClick"
-                  ScrollViewer.VerticalScrollBarVisibility="Auto">
-            <GridView.ItemTemplate>
-                <DataTemplate x:DataType="l:AppEntry">
-                    <StackPanel Width="{x:Bind CellWidth}" Padding="4,10,4,6" Spacing="6">
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="{x:Bind IconSize}" Height="{x:Bind IconSize}"
-                               HorizontalAlignment="Center"/>
-                        <TextBlock Text="{x:Bind Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"
-                                   TextTrimming="CharacterEllipsis" FontSize="12" Height="32"/>
-                    </StackPanel>
-                </DataTemplate>
-            </GridView.ItemTemplate>
-        </GridView>
+                <Grid Padding="22,14,22,14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="46"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-        <TextBlock x:Name="EmptyText" Grid.Row="1" Text="This folder is empty." Visibility="Collapsed"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock x:Name="TitleText" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40,0,40,2"
+                               FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="20"
+                               TextTrimming="CharacterEllipsis" MaxLines="1"/>
 
-        <HyperlinkButton Grid.Row="2" HorizontalAlignment="Center" Padding="10,4" Margin="0,4,0,0"
-                         Click="OpenInExplorer_Click">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <FontIcon Glyph="&#xE838;" FontSize="13"/>
-                <TextBlock Text="Open in File Explorer" FontSize="12"/>
-            </StackPanel>
-        </HyperlinkButton>
+                    <Button x:Name="ExplorerButton" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-8,2"
+                            Width="30" Height="30" Padding="0" CornerRadius="15" BorderThickness="0"
+                            Click="OpenInExplorer_Click" ToolTipService.ToolTip="Open in File Explorer"
+                            AutomationProperties.Name="Open in File Explorer">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackground" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#14FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
+                        </Button.Resources>
+                        <FontIcon x:Name="ExplorerGlyph" Glyph="&#xE8A7;" FontSize="13"/>
+                    </Button>
+
+                    <Grid x:Name="GridHost" Grid.Row="1" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="EmptyText" Grid.Row="1" Text="This folder is empty" Visibility="Collapsed"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Opacity="0.7"/>
+
+                    <StackPanel x:Name="Dots" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
+                                Spacing="2" Margin="0,4,0,0" Visibility="Collapsed"/>
+                </Grid>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

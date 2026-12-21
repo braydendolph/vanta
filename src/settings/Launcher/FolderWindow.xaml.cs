@@ -2,144 +2,198 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Numerics;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Vanta.Services;
 
 namespace Vanta.Launcher;
 
 /// <summary>
-/// The Apple-style folder popup: a desktop folder's shortcuts as an icon grid, shown next to
-/// the folder icon. Started by the engine as Vanta.exe --folder "path" --at l,t,r,b.
-/// After closing it stays hidden for 30 s; a new request in that time arrives as WM_COPYDATA
-/// ("path|l,t,r,b") and shows almost at once instead of starting a new process.
+/// The macOS-style folder popup: a rounded frosted-glass card with the folder's apps in a fixed
+/// 4 x 4 grid (more pages if needed), opening from the folder icon. Started by the engine as
+/// Vanta.exe --folder "path" --at l,t,r,b. After closing it stays hidden (memory trimmed) for a
+/// while, and the next folder arrives over WM_COPYDATA and shows instantly.
 /// </summary>
 public sealed partial class FolderWindow : Window
 {
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
-    private const nint CopyDataTag = 0x564E5446;         // 'VNTF', same as the engine
-    private const double TitleRow = 44, ButtonRow = 40, Pad = 24;
-    private static readonly TimeSpan IdleExit = TimeSpan.FromSeconds(30);
+    public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
+
+    private const double Margin = 34;        // room around the card for its shadow
+    private const double Radius = 26;
+    private const double PadX = 22, PadTop = 14, Header = 46, PadBottom = 14, DotsRow = 26;
+    private const int IconPixels = 128;      // 2x the 64 px icons: crisp on any screen
+    private static readonly TimeSpan IdleExit = TimeSpan.FromMinutes(10);
 
     private readonly PopupChrome _chrome;
-    private readonly DispatcherQueueTimer _idle;
-    private readonly SubclassProc _subclass;   // kept alive for as long as the window
+    private readonly DispatcherQueueTimer _idle, _trim;
+    private PagedGrid? _grid;
     private string _path = "";
-    private int[]? _anchor;
-    private FolderLook _look = new();
-    private double _scale = 1;
-    private int _generation;
-    private bool _exiting;
+    private bool _light;
+    private bool _dismissing;
 
     public FolderWindow()
     {
         InitializeComponent();
         Title = WindowTitle;
-        _chrome = new PopupChrome(this, rounded: true);
+        _chrome = new PopupChrome(this);
         _chrome.Deactivated += Dismiss;
+        _chrome.Request = OnRequest;
 
         _idle = DispatcherQueue.CreateTimer();
         _idle.Interval = IdleExit;
         _idle.IsRepeating = false;
         _idle.Tick += (_, _) => Exit();
+        _trim = DispatcherQueue.CreateTimer();
+        _trim.Interval = TimeSpan.FromSeconds(2);
+        _trim.IsRepeating = false;
+        _trim.Tick += (_, _) => PopupChrome.TrimMemory();
 
-        _subclass = WndProc;
-        SetWindowSubclass(_chrome.Hwnd, _subclass, 1, 0);
+        Motion.RoundClip(Bubble, (float)Radius);
+        Motion.BuildShadow(Shadow, Radius, Margin);
+        Motion.SetOpacityNow(Card, 0);
     }
 
-    /// <summary>Shows a folder. Also used when the hidden popup is reused.</summary>
+    /// <summary>Started ahead of time (--folder-warm): stay hidden until a folder is opened.</summary>
+    public void Warm()
+    {
+        _idle.Start();
+        _trim.Start();
+    }
+
+    private bool OnRequest(uint tag, string text)
+    {
+        if (tag != RequestTag) return false;
+        var bar = text.LastIndexOf('|');
+        var path = bar < 0 ? text : text[..bar];
+        var anchor = bar < 0 ? null : ParseRect(text[(bar + 1)..]);
+        if (!Directory.Exists(path)) return false;
+        DispatcherQueue.TryEnqueue(() => Open(path, anchor));
+        return true;
+    }
+
+    /// <summary>Shows a folder next to its desktop icon (or at the mouse).</summary>
     public void Open(string path, int[]? anchor)
     {
         _idle.Stop();
+        _trim.Stop();
+        _dismissing = false;
         _path = path;
-        _anchor = anchor;
-        _look = VantaConfig.Load().Folders;
+        _light = VantaConfig.Load().FolderGlass == FolderGlass.Light;
         TitleText.Text = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path;
 
-        var tint = _look.Tint;
-        _chrome.SetAcrylic(Windows.UI.Color.FromArgb(255, (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint),
-                           ((tint >> 24) & 0xFF) / 255f,
-                           _look.Blur == FolderBlur.Frosted ? 0.85f : 0.1f,
-                           thin: _look.Blur != FolderBlur.Frosted);
+        var items = AppCatalog.FolderItems(path);
+        int rows = Math.Clamp((items.Count + 3) / 4, 1, 4);
+        var m = GridMetrics.Folder(rows);
+        bool paged = items.Count > m.PerPage;
 
-        GetCursorPos(out var cur);
-        int ax = anchor is null ? cur.X : (anchor[0] + anchor[2]) / 2, ay = anchor is null ? cur.Y : (anchor[1] + anchor[3]) / 2;
-        _scale = PopupChrome.ScaleAt(ax, ay);
-
-        Items.ItemsSource = null;
-        EmptyText.Visibility = Visibility.Collapsed;
-        Place(0);
-        int gen = ++_generation;
-        AppCatalog.LoadAsync(DispatcherQueue, () => AppCatalog.FolderItems(path),
-                             items => { if (gen == _generation) OnItemsLoaded(items); },
-                             (int)Math.Round(_look.IconSize * _scale));
-        _chrome.BringToFront();
-    }
-
-    private double CellWidth => Math.Max(_look.IconSize + 36, 92);
-    private double CellHeight => _look.IconSize + 16 + 6 + 32 + 4; // padding, spacing, two text lines, item margin
-
-    private void OnItemsLoaded(List<AppEntry> items)
-    {
-        foreach (var e in items)
-        {
-            e.IconSize = _look.IconSize;
-            e.CellWidth = CellWidth;
-        }
-        Items.ItemsSource = items;
-        EmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Place(items.Count);
-    }
-
-    /// <summary>Sizes the popup for its items and puts it just below (or above) the folder icon.</summary>
-    private void Place(int count)
-    {
-        int cols = _look.Columns;
-        int rows = Math.Clamp((count + cols - 1) / cols, 1, _look.MaxRows);
-        double wDip = cols * (CellWidth + 8) + Pad + 16;
-        double hDip = TitleRow + rows * CellHeight + ButtonRow + Pad;
-        int w = (int)Math.Ceiling(wDip * _scale), h = (int)Math.Ceiling(hDip * _scale);
-
+        // Size and place (physical pixels), while still hidden.
         GetCursorPos(out var cur);
         int l, t, r, b;
-        if (_anchor is { } a) { l = a[0]; t = a[1]; r = a[2]; b = a[3]; }
+        if (anchor is { } a) { l = a[0]; t = a[1]; r = a[2]; b = a[3]; }
         else { l = r = cur.X; t = b = cur.Y; }
+        double scale = PopupChrome.ScaleAt((l + r) / 2, (t + b) / 2);
+
+        double cardW = m.Columns * m.CellWidth + 2 * PadX;
+        double cardH = PadTop + Header + rows * m.CellHeight + (paged ? DotsRow : 0) + PadBottom;
+        int w = (int)Math.Ceiling((cardW + 2 * Margin) * scale), h = (int)Math.Ceiling((cardH + 2 * Margin) * scale);
+        int mg = (int)Math.Round(Margin * scale);
 
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32((l + r) / 2, (t + b) / 2), DisplayAreaFallback.Nearest).WorkArea;
-        w = Math.Min(w, area.Width - 16);
-        h = Math.Min(h, area.Height - 16);
-        int gap = (int)(8 * _scale);
+        int gap = (int)(6 * scale);
         int x = (l + r) / 2 - w / 2;
-        int y = b + gap;
-        if (y + h > area.Y + area.Height) y = t - gap - h;          // no room below: open above
-        x = Math.Clamp(x, area.X + 8, area.X + area.Width - w - 8);
-        y = Math.Clamp(y, area.Y + 8, area.Y + area.Height - h - 8);
+        int y = b + gap - mg;                                              // card just below the icon
+        if (y + h - mg > area.Y + area.Height) y = t - gap - h + mg;       // no room: above it
+        x = Math.Clamp(x, area.X - mg + 8, Math.Max(area.X - mg + 8, area.X + area.Width - w + mg - 8));
+        y = Math.Clamp(y, area.Y - mg + 8, Math.Max(area.Y - mg + 8, area.Y + area.Height - h + mg - 8));
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
+
+        // The glass: a snapshot of what's behind, blurred and tinted.
+        Snapshot.Source = ScreenSnapshot.Capture(x, y, w, h);
+        Snapshot.Width = w / scale;
+        Snapshot.Height = h / scale;
+        Canvas_SetOffset(-Margin);
+        ApplyLook();
+
+        Bubble.Width = cardW;
+        Bubble.Height = cardH;
+        Bubble.Margin = new Thickness(Margin);
+
+        // The grid.
+        var label = new SolidColorBrush(_light ? Windows.UI.Color.FromArgb(0xFF, 0x1D, 0x1D, 0x1F) : Windows.UI.Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
+        GridHost.Children.Clear();
+        _grid = new PagedGrid(m, Dots, label, _light);
+        _grid.Invoked += Launch;
+        _grid.SetItems(items);
+        GridHost.Children.Add(_grid);
+        EmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Foreground = label;
+        AppCatalog.LoadIcons(DispatcherQueue, items, IconPixels);
+
+        // Open from the folder icon: scale 0.92 -> 1 and fade in, centred on the icon.
+        var from = new Vector2((float)(((l + r) / 2.0 - x) / scale), (float)(((t + b) / 2.0 - y) / scale));
+        Motion.SetOpacityNow(Card, 0);
+        _chrome.BringToFront();
+        Motion.ScaleFade(Card, 0.92f, 1f, 0f, 1f, 200, from);
     }
 
-    /// <summary>Hides the popup and keeps the process for <see cref="IdleExit"/> in case another folder is opened.</summary>
+    private void Canvas_SetOffset(double offset)
+    {
+        Microsoft.UI.Xaml.Controls.Canvas.SetLeft(Snapshot, offset);
+        Microsoft.UI.Xaml.Controls.Canvas.SetTop(Snapshot, offset);
+    }
+
+    private void ApplyLook()
+    {
+        Glass.Background = _light
+            ? new AcrylicBrush { TintColor = Windows.UI.Color.FromArgb(0xFF, 0xF5, 0xF5, 0xF7), TintOpacity = 0.42, TintLuminosityOpacity = 0.62, FallbackColor = Windows.UI.Color.FromArgb(0xF0, 0xF2, 0xF2, 0xF5) }
+            : new AcrylicBrush { TintColor = Windows.UI.Color.FromArgb(0xFF, 0x1E, 0x1E, 0x22), TintOpacity = 0.38, TintLuminosityOpacity = 0.5, FallbackColor = Windows.UI.Color.FromArgb(0xF0, 0x26, 0x26, 0x2A) };
+
+        // A fine light rim, brighter at the top, like light catching the edge of glass.
+        var rim = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
+        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(_light ? (byte)0xC0 : (byte)0x5C, 0xFF, 0xFF, 0xFF) });
+        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(_light ? (byte)0x50 : (byte)0x16, 0xFF, 0xFF, 0xFF) });
+        Rim.BorderBrush = rim;
+
+        var text = _light ? Windows.UI.Color.FromArgb(0xFF, 0x1D, 0x1D, 0x1F) : Colors.White;
+        TitleText.Foreground = new SolidColorBrush(text);
+        ExplorerGlyph.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xB0, text.R, text.G, text.B));
+        ExplorerButton.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x22, text.R, text.G, text.B));
+        ExplorerButton.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x12, text.R, text.G, text.B));
+    }
+
+    /// <summary>Fades the card out and hides; the process waits a while for the next folder.</summary>
     private void Dismiss()
     {
-        _chrome.Hide();
-        Items.ItemsSource = null;   // let the icons go
-        _idle.Start();
+        if (_dismissing || _chrome.IsHidden) return;
+        _dismissing = true;
+        Motion.ScaleFade(Card, 1f, 0.96f, 1f, 0f, 130, done: () =>
+        {
+            if (!_dismissing) return;   // reopened meanwhile
+            _chrome.Hide();
+            GridHost.Children.Clear();
+            _grid = null;
+            Snapshot.Source = null;
+            _idle.Start();
+            _trim.Start();
+        });
     }
 
     private void Exit()
     {
-        _exiting = true;
         Title = "";                 // the engine must not pick us any more
         _chrome.Close();
         Application.Current.Exit();
     }
 
-    private void Items_ItemClick(object sender, ItemClickEventArgs e)
+    private void Launch(AppEntry a)
     {
-        if (e.ClickedItem is AppEntry a && AppCatalog.Launch(a)) Dismiss();
+        if (AppCatalog.Launch(a)) Dismiss();
     }
 
     private void OpenInExplorer_Click(object sender, RoutedEventArgs e)
@@ -149,41 +203,29 @@ public sealed partial class FolderWindow : Window
         Dismiss();
     }
 
+    // A click in the transparent margin around the card counts as outside.
+    private void Root_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (ReferenceEquals(d, Bubble)) return;
+        Dismiss();
+    }
+
     private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Escape)
+        switch (e.Key)
         {
-            e.Handled = true;
-            Dismiss();
+            case Windows.System.VirtualKey.Escape:
+                e.Handled = true;
+                Dismiss();
+                break;
+            case Windows.System.VirtualKey.PageDown:
+                _grid?.Step(1);
+                break;
+            case Windows.System.VirtualKey.PageUp:
+                _grid?.Step(-1);
+                break;
         }
-    }
-
-    // ---- reuse: "path|l,t,r,b" over WM_COPYDATA ----
-
-    private const uint WM_COPYDATA = 0x004A;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct COPYDATASTRUCT { public nint dwData; public int cbData; public IntPtr lpData; }
-
-    private IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, UIntPtr data)
-    {
-        if (msg == WM_COPYDATA && lp != IntPtr.Zero)
-        {
-            var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lp);
-            if (cds.dwData != CopyDataTag || _exiting) return IntPtr.Zero;
-            var text = Marshal.PtrToStringUni(cds.lpData, Math.Max(0, cds.cbData / 2 - 1)) ?? "";
-            var (path, anchor) = ParseRequest(text);
-            if (!Directory.Exists(path)) return IntPtr.Zero;
-            DispatcherQueue.TryEnqueue(() => Open(path, anchor));
-            return 1;
-        }
-        return DefSubclassProc(hwnd, msg, wp, lp);
-    }
-
-    private static (string Path, int[]? Anchor) ParseRequest(string text)
-    {
-        var bar = text.LastIndexOf('|');
-        return bar < 0 ? (text, null) : (text[..bar], ParseRect(text[(bar + 1)..]));
     }
 
     public static int[]? ParseRect(string? text)
@@ -197,31 +239,7 @@ public sealed partial class FolderWindow : Window
         return r;
     }
 
-    /// <summary>If a popup process is already waiting, hands it the request and returns true.</summary>
-    public static bool TryHandOff(string path, string? at)
-    {
-        var hwnd = FindWindowW("WinUIDesktopWin32WindowClass", WindowTitle);
-        if (hwnd == IntPtr.Zero) return false;
-        GetWindowThreadProcessId(hwnd, out var pid);
-        AllowSetForegroundWindow(pid);
-        var payload = path + "|" + (at ?? "");
-        var mem = Marshal.StringToHGlobalUni(payload);
-        try
-        {
-            var cds = new COPYDATASTRUCT { dwData = CopyDataTag, cbData = (payload.Length + 1) * 2, lpData = mem };
-            return SendMessageTimeoutW(hwnd, WM_COPYDATA, IntPtr.Zero, ref cds, 0x0002 /* SMTO_ABORTIFHUNG */, 1000, out var ok) != IntPtr.Zero && ok != IntPtr.Zero;
-        }
-        finally { Marshal.FreeHGlobal(mem); }
-    }
-
-    private delegate IntPtr SubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, UIntPtr data);
-    [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, nuint id, nuint data);
-    [DllImport("comctl32.dll")] private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string? cls, string title);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint pid);
-    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
-    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wp, ref COPYDATASTRUCT cds, uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT pt);
     private struct POINT { public int X, Y; }
 }
