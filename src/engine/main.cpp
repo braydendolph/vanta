@@ -23,6 +23,7 @@ namespace
     constexpr UINT_PTR kTimerTapRetry = 3;    // Explorer's XAML may not be ready yet
     constexpr UINT_PTR kTimerPeekHide = 4;    // hide the icons again after a peek
     constexpr UINT_PTR kTimerExplorer = 5;    // settle time after Explorer restarts
+    constexpr UINT_PTR kTimerReapplySoon = 6; // the taskbar was just activated: re-assert right away
     constexpr int kHotkeyPeek = 1;
     constexpr UINT kMsgPeek = WM_APP + 2;     // posted by the mouse hook on a desktop double-click
 
@@ -36,7 +37,8 @@ namespace
     int g_tapTries = 0;
     bool g_hotkeyRegistered = false;
     bool g_vantaHidIcons = false;
-    HHOOK g_mouseHook = nullptr;
+    HANDLE g_mouseThread = nullptr;
+    DWORD g_mouseThreadId = 0;
     std::vector<HWINEVENTHOOK> g_eventHooks;
 
     void ScheduleRecompute()
@@ -54,6 +56,13 @@ namespace
         {
             if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd) return;
             if (event != EVENT_OBJECT_DESTROY && GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+        }
+        if (event == EVENT_SYSTEM_FOREGROUND && hwnd && g_effectsOn)
+        {
+            // Clicking the taskbar activates it and Explorer may reset its accent then.
+            const auto cls = ClassNameOf(hwnd);
+            if (cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd")
+                SetTimer(g_wnd, kTimerReapplySoon, 120, nullptr);
         }
         ScheduleRecompute();
     }
@@ -82,6 +91,12 @@ namespace
 
     // ---- Peek: double-click the empty desktop to show icons for a while ----
 
+    // The low-level mouse hook lives on its own thread with its own message loop. Windows
+    // silently removes a low-level hook whose thread is too slow to answer (for example while
+    // the main thread waits on Explorer during a restart or while attaching the hook), which is
+    // why double-click could stop working for good. This thread does nothing else.
+    // The hook itself only does cheap, local checks; the real test (is there an icon under
+    // the cursor?) runs on the main thread after kMsgPeek arrives.
     LRESULT CALLBACK OnMouse(int code, WPARAM wp, LPARAM lp)
     {
         static DWORD lastTime = 0;
@@ -90,14 +105,15 @@ namespace
         {
             const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
             const DWORD now = info->time;
-            const bool quick = now - lastTime <= GetDoubleClickTime();
+            const bool quick = lastTime != 0 && now - lastTime <= GetDoubleClickTime();
             const bool close = std::abs(info->pt.x - lastPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
                               std::abs(info->pt.y - lastPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
             if (quick && close)
             {
                 lastTime = 0;
-                if (!desktop::IconsVisible() && desktop::IsDesktopAt(info->pt))
-                    PostMessageW(g_wnd, kMsgPeek, 0, 0);
+                if (desktop::IsDesktopWindowAt(info->pt))
+                    PostMessageW(g_wnd, kMsgPeek, static_cast<WPARAM>(static_cast<LONG>(info->pt.x)),
+                                 static_cast<LPARAM>(static_cast<LONG>(info->pt.y)));
             }
             else
             {
@@ -108,10 +124,59 @@ namespace
         return CallNextHookEx(nullptr, code, wp, lp);
     }
 
+    // One long-lived thread owns the hook; the main thread only asks it to install or remove
+    // it. There is never more than one hook, and no message can be lost: the thread creates its
+    // queue before it signals that it is ready.
+    constexpr UINT kMsgHookOn = WM_APP + 10;
+    constexpr UINT kMsgHookOff = WM_APP + 11;
+
+    DWORD WINAPI MouseThread(void* ready)
+    {
+        MSG msg;
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);   // make sure the queue exists
+        SetEvent(static_cast<HANDLE>(ready));
+        HHOOK hook = nullptr;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+        {
+            if (msg.message == kMsgHookOn && !hook)
+            {
+                hook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, g_inst, 0);
+                if (!hook) Log(L"peek: mouse hook failed: %lu", GetLastError());
+            }
+            else if (msg.message == kMsgHookOff && hook)
+            {
+                UnhookWindowsHookEx(hook);
+                hook = nullptr;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (hook) UnhookWindowsHookEx(hook);
+        return 0;
+    }
+
+    void SetMouseHook(bool on)
+    {
+        if (!g_mouseThread)
+        {
+            if (!on) return;
+            HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (!ready) return;
+            g_mouseThread = CreateThread(nullptr, 64 * 1024, MouseThread, ready, STACK_SIZE_PARAM_IS_A_RESERVATION, &g_mouseThreadId);
+            if (g_mouseThread) WaitForSingleObject(ready, 2000);
+            CloseHandle(ready);
+            if (!g_mouseThread) return;
+        }
+        PostThreadMessageW(g_mouseThreadId, on ? kMsgHookOn : kMsgHookOff, 0, 0);
+    }
+
+    void StopMouseHook() { SetMouseHook(false); }
+    void StartMouseHook() { SetMouseHook(true); }
+
     void StopPeek()
     {
         if (g_hotkeyRegistered) { UnregisterHotKey(g_wnd, kHotkeyPeek); g_hotkeyRegistered = false; }
-        if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
+        StopMouseHook();
         KillTimer(g_wnd, kTimerPeekHide);
     }
 
@@ -121,7 +186,7 @@ namespace
         if (g_cfg.peekKey)
             g_hotkeyRegistered = RegisterHotKey(g_wnd, kHotkeyPeek, g_cfg.peekModifiers | MOD_NOREPEAT, g_cfg.peekKey) != FALSE;
         if (g_cfg.peekDoubleClick)
-            g_mouseHook = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, g_inst, 0);
+            StartMouseHook();
     }
 
     void Peek()
@@ -249,7 +314,8 @@ namespace
     {
         if (msg == g_taskbarCreated && g_taskbarCreated)
         {
-            // Explorer restarted: wait for it to settle, then redo everything.
+            // Explorer restarted: wait for it to settle, then redo everything (the desktop
+            // windows are looked up fresh each time and ApplyConfig re-creates the Peek hook).
             SetTimer(hwnd, kTimerExplorer, 1500, nullptr);
             return 0;
         }
@@ -265,6 +331,10 @@ namespace
                 if (g_effectsOn) g_bars.Update(g_cfg, tap::Needed());
                 return 0;
             case kTimerReapply:
+                if (g_effectsOn) g_bars.Reapply();
+                return 0;
+            case kTimerReapplySoon:
+                KillTimer(hwnd, kTimerReapplySoon);
                 if (g_effectsOn) g_bars.Reapply();
                 return 0;
             case kTimerTapRetry:
@@ -288,8 +358,15 @@ namespace
             return 0;
 
         case kMsgPeek:
+        {
+            // Double-click on the desktop. With icons showing, only empty space counts, so
+            // double-clicking an icon still just opens it.
+            if (g_cfg.icons != IconMode::Peek) return 0;
+            const POINT pt{ static_cast<LONG>(wp), static_cast<LONG>(lp) };
+            if (desktop::IconsVisible() && !desktop::IsEmptyDesktopAt(pt)) return 0;
             Peek();
             return 0;
+        }
 
         case tray::kCallbackMessage:
             switch (LOWORD(lp))

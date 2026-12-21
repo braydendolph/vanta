@@ -47,6 +47,8 @@ public sealed partial class DesktopPage : Page
             FolderSwatches.Children.Add(b);
         }
         Loaded += (_, _) => Load();
+        // Leaving the page within the save delay must not lose a change.
+        Unloaded += (_, _) => { if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SavePeek(); } };
     }
 
     private void Load()

@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace Vanta.Controls;
 
@@ -18,4 +20,25 @@ public sealed class SettingCard : ContentControl
     public static readonly DependencyProperty GlyphProperty =
         DependencyProperty.Register(nameof(Glyph), typeof(string), typeof(SettingCard), new PropertyMetadata(""));
     public string Glyph { get => (string)GetValue(GlyphProperty); set => SetValue(GlyphProperty, value); }
+
+    /// <summary>
+    /// A card whose control is a ToggleSwitch toggles when you click anywhere on the row,
+    /// not only on the small switch itself (a click that drifted a few pixels on the switch
+    /// counted as a drag and did nothing).
+    /// </summary>
+    protected override void OnTapped(TappedRoutedEventArgs e)
+    {
+        base.OnTapped(e);
+        if (e.Handled || Content is not ToggleSwitch toggle || !toggle.IsEnabled || !IsEnabled) return;
+        if (IsInside(e.OriginalSource as DependencyObject, toggle)) return; // the switch handles its own clicks
+        toggle.IsOn = !toggle.IsOn;
+        e.Handled = true;
+    }
+
+    private static bool IsInside(DependencyObject? node, DependencyObject container)
+    {
+        for (; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (ReferenceEquals(node, container)) return true;
+        return false;
+    }
 }

@@ -8,6 +8,11 @@ namespace vanta::desktop
     bool IconsVisible();
     void SetIconsVisible(bool visible);
 
-    // True when a point is on the empty desktop (wallpaper), used for Peek double-click.
-    bool IsDesktopAt(POINT pt);
+    // True when a point is on the desktop itself (wallpaper or icon area), not another window.
+    // Cheap: safe to call from the low-level mouse hook.
+    bool IsDesktopWindowAt(POINT pt);
+
+    // True when no icon sits under a point on the desktop. Talks to Explorer, so call it from
+    // the main thread only, never from the mouse hook.
+    bool IsEmptyDesktopAt(POINT pt);
 }
