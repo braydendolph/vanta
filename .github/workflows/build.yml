@@ -100,6 +100,26 @@ jobs:
           Write-Host "Start menu shortcut created: $(Test-Path $lnk)"
           if (-not $alive -or -not $p.MainWindowTitle) { throw "The settings window didn't stay open" }
 
+      - name: Installer test (install, then uninstall)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Copy-Item dist/Vanta "$env:RUNNER_TEMP/VantaZip" -Recurse
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP/VantaZip/install.ps1" -Quiet -NoDesktopShortcut
+          if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
+          $dest = "$env:LOCALAPPDATA\Programs\Vanta"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Vanta'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Vanta.lnk'
+          Start-Sleep 3
+          Write-Host "Installed: $(Test-Path $dest\Vanta.exe); shortcut: $(Test-Path $lnk); engine running: $([bool](Get-Process VantaEngine -ErrorAction SilentlyContinue))"
+          Get-ItemProperty $key | Format-List DisplayName, DisplayVersion, Publisher, DisplayIcon, EstimatedSize, UninstallString
+          if (-not (Test-Path $dest\Vanta.exe) -or -not (Test-Path $lnk) -or -not (Test-Path $key)) { throw "install incomplete" }
+          $u = (Get-ItemProperty $key).QuietUninstallString
+          cmd /c $u
+          Start-Sleep 2
+          Write-Host "After uninstall - folder: $(Test-Path $dest); shortcut: $(Test-Path $lnk); key: $(Test-Path $key); engine: $([bool](Get-Process VantaEngine -ErrorAction SilentlyContinue))"
+          if ((Test-Path $dest) -or (Test-Path $lnk) -or (Test-Path $key)) { throw "uninstall left things behind" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Vanta-portable-x64
