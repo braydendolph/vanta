@@ -80,9 +80,8 @@ jobs:
           Get-Item build/Release/VantaEngine.exe, build/Release/Vanta.Tap.dll, Vanta-portable-x64.zip |
             Format-Table Name, @{n='KB';e={[math]::Round($_.Length/1KB)}}
 
-      # Best-effort smoke test: open the settings window on the runner and see that it stays up.
+      # Smoke test: open the settings window on the runner and see that it stays up.
       - name: Smoke test (settings window opens)
-        continue-on-error: true
         shell: pwsh
         run: |
           # Non-default appearance, so the theme/accent/material code runs at start-up.

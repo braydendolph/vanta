@@ -24,6 +24,8 @@ public static class Installer
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
+            // Running straight out of a zip (Windows extracts it to Temp): don't point Start at that.
+            if (exe.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) return;
             if (File.Exists(StartMenuShortcut))
             {
                 var target = ReadTarget(StartMenuShortcut);

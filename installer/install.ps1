@@ -52,7 +52,7 @@ if ($Uninstall) {
     Say 'Removing Vanta...'
     Stop-Vanta
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vanta -ErrorAction SilentlyContinue
-    Remove-Item $StartMenu, $DesktopLnk -Force -ErrorAction SilentlyContinue
+    Remove-Item $StartMenu, $DesktopLnk, (Join-Path (Split-Path $StartMenu) 'Vanta Apps.lnk') -Force -ErrorAction SilentlyContinue
     Remove-Item $UninstKey -Recurse -Force -ErrorAction SilentlyContinue
     Set-Location $env:TEMP
     Remove-Item $Dest -Recurse -Force -ErrorAction SilentlyContinue
@@ -77,10 +77,20 @@ $same = (Resolve-Path $Source).Path.TrimEnd('\') -ieq $Dest.TrimEnd('\')
 if (-not $same) {
     if (Test-Path $Dest) {
         # Replace the old files but keep the folder (and anything the user put there) in place.
-        Get-ChildItem $Dest -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        # A file still in use (e.g. an old Vanta.Tap.dll that Explorer has loaded) can't be deleted,
+        # but Windows allows renaming it, so move it aside and the new copy can take its place.
+        Get-ChildItem $Dest -Recurse -File -Force | ForEach-Object {
+            try { Remove-Item $_.FullName -Force -ErrorAction Stop }
+            catch { try { Rename-Item $_.FullName ($_.Name + '.old' + [DateTime]::Now.Ticks) -ErrorAction Stop } catch { } }
+        }
+        Get-ChildItem $Dest -Directory -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
     New-Item -ItemType Directory -Force $Dest | Out-Null
-    Copy-Item (Join-Path $Source '*') $Dest -Recurse -Force
+    $tries = 0
+    while ($true) {
+        try { Copy-Item (Join-Path $Source '*') $Dest -Recurse -Force -ErrorAction Stop; break }
+        catch { if (++$tries -ge 5) { throw "Couldn't copy Vanta's files (something is still using them). Close Vanta and try again. $_" }; Stop-Vanta; Start-Sleep -Milliseconds 800 }
+    }
 }
 # Files from a downloaded zip carry the "came from the internet" mark; clear it so Windows doesn't nag.
 Get-ChildItem $Dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
