@@ -68,7 +68,7 @@ internal static class ScreenSnapshot
 
             var px = new byte[bw * bh * 4];
             Marshal.Copy(bits, px, 0, px.Length);
-            var span = MemoryMarshal.Cast<byte, uint>(px);
+            var span = MemoryMarshal.Cast<byte, uint>(px.AsSpan());
             for (int i = 0; i < span.Length; i++) span[i] |= 0xFF000000; // GDI leaves alpha at 0
 
             var wb = new WriteableBitmap(bw, bh);
