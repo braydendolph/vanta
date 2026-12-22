@@ -64,9 +64,6 @@
                         </Rectangle.Fill>
                     </Rectangle>
                     <Rectangle x:Name="WallpaperRect" RadiusX="11" RadiusY="11" Opacity="0">
-                        <Rectangle.OpacityTransition>
-                            <ScalarTransition Duration="0:0:0.3"/>
-                        </Rectangle.OpacityTransition>
                         <Rectangle.Fill>
                             <ImageBrush x:Name="WallpaperBrush" Stretch="UniformToFill"/>
                         </Rectangle.Fill>

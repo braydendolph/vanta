@@ -14,12 +14,11 @@
             <Grid x:Name="Shadow" IsHitTestVisible="False"/>
 
             <Grid x:Name="Card" HorizontalAlignment="Left" VerticalAlignment="Top">
-                <!-- Glass and Blur: the desktop behind, blurred, inside the card only. -->
+                <!-- The desktop behind, blurred, inside the card only (like an iPhone folder: no edge line). -->
                 <Canvas IsHitTestVisible="False">
                     <Image x:Name="Frosted" Stretch="Fill"/>
                 </Canvas>
-                <Border x:Name="Face" CornerRadius="26" IsHitTestVisible="False"/>
-                <Border x:Name="Rim" CornerRadius="26" BorderThickness="1" IsHitTestVisible="False"/>
+                <Border x:Name="Face" CornerRadius="30" IsHitTestVisible="False"/>
 
                 <Grid>
                     <Grid.RowDefinitions>

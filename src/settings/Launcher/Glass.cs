@@ -55,7 +55,11 @@ internal static class ScreenSnapshot
     {
         var shot = CapturePixels(x, y, w, h, scale);
         if (shot is not { } p) return null;
-        if (blurRadius > 0) Blur(p.Px, p.W, p.H, blurRadius);
+        if (blurRadius > 0)
+        {
+            Blur(p.Px, p.W, p.H, blurRadius);
+            Saturate(p.Px, 1.35f);   // frosted glass on iOS keeps colours lively
+        }
         var wb = reuse is not null && reuse.PixelWidth == p.W && reuse.PixelHeight == p.H ? reuse : new WriteableBitmap(p.W, p.H);
         using (var s = wb.PixelBuffer.AsStream()) s.Write(p.Px, 0, p.Px.Length);
         wb.Invalidate();
@@ -96,6 +100,18 @@ internal static class ScreenSnapshot
             if (dib != IntPtr.Zero) DeleteObject(dib);
             if (mem != IntPtr.Zero) DeleteDC(mem);
             ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    private static void Saturate(byte[] px, float amount)
+    {
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            float b = px[i], g = px[i + 1], r = px[i + 2];
+            float y = 0.114f * b + 0.587f * g + 0.299f * r;
+            px[i] = (byte)Math.Clamp(y + (b - y) * amount, 0, 255);
+            px[i + 1] = (byte)Math.Clamp(y + (g - y) * amount, 0, 255);
+            px[i + 2] = (byte)Math.Clamp(y + (r - y) * amount, 0, 255);
         }
     }
 
@@ -177,71 +193,33 @@ internal static class ScreenSnapshot
     [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
 }
 
-/// <summary>Small composition helpers: Apple-like easing, fades, scales, rounded clips, soft shadow.</summary>
+/// <summary>
+/// Small composition helpers. Vanta has no animations: these set the final state at once
+/// (kept as helpers so callers read the same), plus rounded clips and text shadows.
+/// </summary>
 internal static class Motion
 {
     public static Visual V(UIElement e) => ElementCompositionPreview.GetElementVisual(e);
 
-    private static CompositionEasingFunction Ease(Compositor c) =>
-        c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.2f, 1f));   // quick out, soft landing
-
-    /// <summary>Scale + fade, e.g. 0.92 -> 1 and 0 -> 1 when opening.</summary>
+    /// <summary>Sets scale and opacity at once, then runs <paramref name="done"/>.</summary>
     public static void ScaleFade(UIElement e, float fromScale, float toScale, float fromOpacity, float toOpacity, int ms, Vector2? center = null, Action? done = null)
     {
         var v = V(e);
-        var c = v.Compositor;
+        v.StopAnimation("Scale");
+        v.StopAnimation("Opacity");
         if (center is { } p) v.CenterPoint = new Vector3(p, 0);
-        var batch = done is null ? null : c.CreateScopedBatch(CompositionBatchTypes.Animation);
-
-        var s = c.CreateVector3KeyFrameAnimation();
-        s.InsertKeyFrame(0, new Vector3(fromScale, fromScale, 1));
-        s.InsertKeyFrame(1, new Vector3(toScale, toScale, 1), Ease(c));
-        s.Duration = TimeSpan.FromMilliseconds(ms);
-        var o = c.CreateScalarKeyFrameAnimation();
-        o.InsertKeyFrame(0, fromOpacity);
-        o.InsertKeyFrame(1, toOpacity, Ease(c));
-        o.Duration = TimeSpan.FromMilliseconds(ms);
-        v.StartAnimation("Scale", s);
-        v.StartAnimation("Opacity", o);
-
-        if (batch is not null)
-        {
-            batch.End();
-            batch.Completed += (_, _) => done!();
-        }
+        v.Scale = new Vector3(toScale, toScale, 1);
+        v.Opacity = toOpacity;
+        done?.Invoke();
     }
 
-    /// <summary>Animates scale and lift (translation Y) to a target, from wherever they are now.</summary>
-    public static void Lift(UIElement e, float scale, float liftY, int ms)
-    {
-        var v = V(e);
-        var c = v.Compositor;
-        var s = c.CreateVector3KeyFrameAnimation();
-        s.InsertKeyFrame(1, new Vector3(scale, scale, 1), Ease(c));
-        s.Duration = TimeSpan.FromMilliseconds(ms);
-        var t = c.CreateScalarKeyFrameAnimation();
-        t.InsertKeyFrame(1, liftY, Ease(c));
-        t.Duration = TimeSpan.FromMilliseconds(ms);
-        v.StartAnimation("Scale", s);
-        v.StartAnimation("Translation.Y", t);
-    }
-
-    public static void Fade(UIElement e, float to, int ms)
-    {
-        var v = V(e);
-        var o = v.Compositor.CreateScalarKeyFrameAnimation();
-        o.InsertKeyFrame(1, to, Ease(v.Compositor));
-        o.Duration = TimeSpan.FromMilliseconds(ms);
-        v.StartAnimation("Opacity", o);
-    }
+    public static void Fade(UIElement e, float to, int ms) => SetOpacityNow(e, to);
 
     public static void SlideX(UIElement e, float to, int ms)
     {
         var v = V(e);
-        var a = v.Compositor.CreateScalarKeyFrameAnimation();
-        a.InsertKeyFrame(1, to, Ease(v.Compositor));
-        a.Duration = TimeSpan.FromMilliseconds(ms);
-        v.StartAnimation("Translation.X", a);
+        v.StopAnimation("Translation.X");
+        v.Properties.InsertVector3("Translation", new Vector3(to, 0, 0));
     }
 
     public static void SetOpacityNow(UIElement e, float value)

@@ -128,11 +128,6 @@ namespace vanta
         WritePrivateProfileStringW(L"Desktop", L"PeekDoubleClick", b(peekDoubleClick), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"PeekSeconds", n(peekSeconds).c_str(), file.c_str());
         WritePrivateProfileStringW(L"Desktop", L"FolderGrids", b(folderGrids), file.c_str());
-
-        WritePrivateProfileStringW(L"Effects", L"TaskbarSlide", b(taskbarSlide), file.c_str());
-        WritePrivateProfileStringW(L"Effects", L"TaskbarSlideMs", n(taskbarSlideMs).c_str(), file.c_str());
-        WritePrivateProfileStringW(L"Effects", L"PeekCascade", b(peekCascade), file.c_str());
-        WritePrivateProfileStringW(L"Effects", L"FollowWindows", b(followWindows), file.c_str());
     }
 
     void Config::Load()
@@ -175,12 +170,5 @@ namespace vanta
             const wchar_t ch = st.empty() ? L'b' : static_cast<wchar_t>(std::towlower(st[0]));
             folderStyle = (ch == L'a' || ch == L'c') ? ch : L'b';
         }
-
-        taskbarSlide = ReadBool(file, L"Effects", L"TaskbarSlide", def.taskbarSlide);
-        taskbarSlideMs = ReadInt(file, L"Effects", L"TaskbarSlideMs", def.taskbarSlideMs);
-        if (taskbarSlideMs < 80) taskbarSlideMs = 80;
-        if (taskbarSlideMs > 600) taskbarSlideMs = 600;
-        peekCascade = ReadBool(file, L"Effects", L"PeekCascade", def.peekCascade);
-        followWindows = ReadBool(file, L"Effects", L"FollowWindows", def.followWindows);
     }
 }

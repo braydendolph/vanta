@@ -225,22 +225,15 @@ namespace
             g_hotkeyRegistered = RegisterHotKey(g_wnd, kHotkeyPeek, g_cfg.peekModifiers | MOD_NOREPEAT, g_cfg.peekKey) != FALSE;
     }
 
-    // Peek shows and hides with the cascade effect when it's on.
-    void PeekSetIcons(bool visible)
-    {
-        if (g_cfg.peekCascade) desktop::SetIconsVisibleAnimated(visible, g_cfg.followWindows);
-        else desktop::SetIconsVisible(visible);
-    }
-
     void Peek()
     {
         if (desktop::IconsVisible())
         {
             KillTimer(g_wnd, kTimerPeekHide);
-            PeekSetIcons(false);
+            desktop::SetIconsVisible(false);
             return;
         }
-        PeekSetIcons(true);
+        desktop::SetIconsVisible(true);
         folders::Invalidate(400);   // the icons are back: read the folder positions again
         if (g_cfg.peekSeconds > 0)
             SetTimer(g_wnd, kTimerPeekHide, static_cast<UINT>(g_cfg.peekSeconds) * 1000, nullptr);
@@ -349,7 +342,7 @@ namespace
 
     void Shutdown(bool restoreIcons)
     {
-        desktop::ResetIconRegion();   // never leave a half-finished Peek wave behind
+        desktop::ResetIconRegion();   // clears anything an older version's Peek animation left
         EffectsOff();
         StopPeek();
         StopMouseHook();
@@ -396,7 +389,7 @@ namespace
                 return 0;
             case kTimerPeekHide:
                 KillTimer(hwnd, kTimerPeekHide);
-                if (g_cfg.icons == IconMode::Peek) PeekSetIcons(false);
+                if (g_cfg.icons == IconMode::Peek) desktop::SetIconsVisible(false);
                 return 0;
             case kTimerExplorer:
                 KillTimer(hwnd, kTimerExplorer);

@@ -27,7 +27,7 @@ public sealed partial class FolderWindow : Window
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
     public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
 
-    private const double CardWidth = 560, Margin = 1, Radius = 26, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
+    private const double CardWidth = 560, Margin = 1, Radius = 30, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
     private const int Columns = 4, MaxVisibleRows = 4;
     private const int IconPixels = 128;      // 2x the 64 px icons
     private static readonly GridMetrics Metrics = new(Columns, 1, (CardWidth - 2 * PadX) / Columns, 106, 64, 12);
@@ -38,7 +38,7 @@ public sealed partial class FolderWindow : Window
     private bool _dragging;                  // left out of screen captures while dragged, so we can see behind it
     private readonly TextBlock _title = new()
     {
-        FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White),
+        FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White),
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
     };
     private string _path = "";
@@ -175,22 +175,23 @@ public sealed partial class FolderWindow : Window
 
     // ---- looks ----
 
+    // Every look is frosted like an iPhone folder: the desktop behind, softly blurred, under a
+    // light (Clear, Glass) or dark (Blur) tint. No edge line.
+    private (double Scale, int Radius) BlurFor() => _look switch
+    {
+        WindowLook.Glass => (0.35, 5),   // lighter frost, more of the desktop shows
+        _ => (0.2, 8),                   // Clear and Blur: heavy frost, like iOS
+    };
+
     private void ApplyLook()
     {
-        (byte face, byte rimTop, byte rimBottom) = _look switch
+        Face.Background = new SolidColorBrush(_look switch
         {
-            WindowLook.Glass => ((byte)0x2E, (byte)0x66, (byte)0x30),
-            WindowLook.Blur => ((byte)0x00, (byte)0x2A, (byte)0x14),
-            _ => ((byte)0x0D, (byte)0x80, (byte)0x4A),
-        };
-        Face.Background = _look == WindowLook.Blur
-            ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x73, 0x14, 0x18, 0x1C))
-            : new SolidColorBrush(Windows.UI.Color.FromArgb(face, 0xFF, 0xFF, 0xFF));
-        var rim = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
-        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(rimTop, 0xFF, 0xFF, 0xFF) });
-        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(rimBottom, 0xFF, 0xFF, 0xFF) });
-        Rim.BorderBrush = rim;
-        Frosted.Visibility = _look == WindowLook.Clear ? Visibility.Collapsed : Visibility.Visible;
+            WindowLook.Blur => Windows.UI.Color.FromArgb(0x8C, 0x16, 0x19, 0x1D),   // dark frost
+            WindowLook.Glass => Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF),
+            _ => Windows.UI.Color.FromArgb(0x3D, 0xD8, 0xDC, 0xE0),                // iPhone light frost
+        });
+        Frosted.Visibility = Visibility.Visible;
     }
 
     /// <summary>Re-reads the desktop behind the window (sharp for the edges, blurred for the glass).</summary>
@@ -204,13 +205,9 @@ public sealed partial class FolderWindow : Window
         if (!GetWindowRect(_chrome.Hwnd, out var r)) return;
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
         Behind.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, 1, 0, Behind.Source as WriteableBitmap) ?? Behind.Source;
-        if (_look != WindowLook.Clear)
-        {
-            // Blur at a fraction of the size: cheap, smooth, and no halo at the edges.
-            double s = _look == WindowLook.Blur ? 0.25 : 0.4;
-            int radius = _look == WindowLook.Blur ? 7 : 5;
-            Frosted.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, s, radius, Frosted.Source as WriteableBitmap) ?? Frosted.Source;
-        }
+        // Blur at a fraction of the size: cheap, smooth, and no halo at the edges.
+        var (s, radius) = BlurFor();
+        Frosted.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, s, radius, Frosted.Source as WriteableBitmap) ?? Frosted.Source;
     }
 
     // ---- closing ----

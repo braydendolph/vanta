@@ -104,19 +104,19 @@
                     <Button x:Name="LookClear" Style="{StaticResource OptionCard}" Tag="clear" Click="Look_Click">
                         <StackPanel Spacing="2">
                             <TextBlock Text="Clear" HorizontalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="No tint, no blur" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
+                            <TextBlock Text="Soft frost, like iPhone" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="LookGlass" Grid.Column="1" Style="{StaticResource OptionCard}" Tag="glass" Click="Look_Click">
                         <StackPanel Spacing="2">
                             <TextBlock Text="Glass" HorizontalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Frosted, light tint" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
+                            <TextBlock Text="Lighter, more see-through" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="LookBlur" Grid.Column="2" Style="{StaticResource OptionCard}" Tag="blur" Click="Look_Click">
                         <StackPanel Spacing="2">
                             <TextBlock Text="Blur" HorizontalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Heavy blur, darker" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
+                            <TextBlock Text="Dark frost" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
                         </StackPanel>
                     </Button>
                 </Grid>

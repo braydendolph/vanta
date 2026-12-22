@@ -202,8 +202,6 @@ internal static class Tile
         var iconHost = new Grid { Width = icon, Height = icon, HorizontalAlignment = HorizontalAlignment.Center, Children = { placeholder, image } };
         // Old apps with only a tiny icon: a soft rounded plate, the icon centred on it, like macOS does.
         var plateBrush = new SolidColorBrush(lightGlass ? Windows.UI.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF) : Windows.UI.Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
-        ElementCompositionPreview.SetIsTranslationEnabled(iconHost, true);
-        Motion.V(iconHost).CenterPoint = new Vector3((float)icon / 2, (float)icon / 2, 0);
 
         var text = new TextBlock
         {
@@ -233,12 +231,6 @@ internal static class Tile
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, e.Name);
         button.Click += (_, _) => invoke(e);
 
-        bool over = false;
-        button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => { over = true; Motion.Lift(iconHost, 1.07f, -3, 160); }), true);
-        button.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => { over = false; Motion.Lift(iconHost, 1f, 0, 200); }), true);
-        button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => Motion.Lift(iconHost, 0.93f, 0, 90)), true);
-        button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Motion.Lift(iconHost, over ? 1.07f : 1f, over ? -3 : 0, 140)), true);
-        button.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => Motion.Lift(iconHost, over ? 1.07f : 1f, over ? -3 : 0, 140)), true);
 
         // Icon: shown at once if already loaded, otherwise faded in when it arrives.
         void Show(bool animate)
@@ -251,11 +243,6 @@ internal static class Tile
                 image.Width = image.Height = Math.Round(icon * 0.62);
             }
             else placeholder.Visibility = Visibility.Collapsed;
-            if (animate)
-            {
-                Motion.SetOpacityNow(image, 0);
-                Motion.Fade(image, 1, 180);
-            }
         }
         if (e.Icon is not null) Show(false);
         else

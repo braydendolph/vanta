@@ -58,7 +58,6 @@ public sealed partial class MainWindow : Window
             "desktop" => typeof(DesktopPage),
             "folders" => typeof(FoldersPage),
             "start" => typeof(StartMenuPage),
-            "effects" => typeof(EffectsPage),
             "appearance" => typeof(AppearancePage),
             "behavior" => typeof(BehaviorPage),
             "about" => typeof(AboutPage),
