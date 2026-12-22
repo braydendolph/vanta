@@ -1269,8 +1269,7 @@ namespace
     //
     // With auto-hide, Explorer moves the taskbar window up in one jump when the pointer reaches
     // the screen edge. We watch that move (a WinEvent for Explorer's own windows, delivered on
-    // this UI thread - no polling) and play a short composition animation on the taskbar's XAML
-    // content: it starts pushed down by the distance the window jumped and eases to 0. The end
+    // this UI thread - no polling) and slide the taskbar's XAML content, stepped once per rendered frame: it starts pushed down by the distance the window jumped and eases to 0. The end
     // value is always 0, so nothing can stay offset; the window itself is never moved by us.
     // Skipped when Windows' animation effects are off (only if "Follow Windows" is on), or when Windows already moved the window
     // in small steps (then it is animated already).
@@ -1327,35 +1326,77 @@ namespace
         return frames;
     }
 
-    // One composition key-frame animation on the frame's own Visual: Translation.Y from the jump
-    // distance to 0. It is started once and runs on the compositor, so it needs no per-frame
-    // callback from Explorer's UI thread. A scoped batch reports when it has finished.
+    // The slide is stepped by hand, once per rendered frame (XAML's CompositionTarget.Rendering
+    // on this UI thread): Windows skips composition key-frame animations entirely while its
+    // "Animation effects" setting is off, and many people have it off. Each step writes
+    // Translation.Y directly; the last step always writes 0, so nothing can stay offset.
+    struct Slide
+    {
+        winrt::Windows::UI::Composition::Visual visual{ nullptr };
+        float from = 0;
+        ULONGLONG t0 = 0;
+        int ms = 0;
+    };
+    std::vector<Slide> g_slides;                     // UI thread only
+    winrt::event_token g_renderingToken{};           // set while g_slides is not empty
+
+    void SetOffset(const winrt::Windows::UI::Composition::Visual& visual, float y)
+    {
+        visual.Properties().InsertVector3(L"Translation", { 0.0f, y, 0.0f });
+    }
+
+    void StopStepping()
+    {
+        if (g_renderingToken.value)
+        {
+            try { wux::Media::CompositionTarget::Rendering(g_renderingToken); } catch (...) {}
+            g_renderingToken = {};
+        }
+    }
+
+    void StepSlides()
+    {
+        const ULONGLONG now = GetTickCount64();
+        for (auto it = g_slides.begin(); it != g_slides.end();)
+        {
+            const double t = it->ms > 0 ? static_cast<double>(now - it->t0) / it->ms : 1.0;
+            try
+            {
+                if (t >= 1.0)
+                {
+                    SetOffset(it->visual, 0.0f);
+                    static int logged = 0;
+                    if (++logged <= 20) TapLog(L"slide-up: animation finished after %llu ms", now - it->t0);
+                    it = g_slides.erase(it);
+                    continue;
+                }
+                const double k = 1.0 - t;
+                SetOffset(it->visual, static_cast<float>(it->from * k * k * k));   // cubic ease-out
+                ++it;
+            }
+            catch (...) { it = g_slides.erase(it); }
+        }
+        if (g_slides.empty()) StopStepping();
+    }
+
     bool StartSlide(const wux::FrameworkElement& frame, float fromDip, int ms)
     {
-        using namespace winrt::Windows::UI::Composition;
         wux::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(frame, true);
         auto visual = wux::Hosting::ElementCompositionPreview::GetElementVisual(frame);
-        auto comp = visual.Compositor();
-        auto anim = comp.CreateScalarKeyFrameAnimation();
-        auto ease = comp.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1.0f });   // quick ease-out
-        anim.InsertKeyFrame(0.0f, fromDip);
-        anim.InsertKeyFrame(1.0f, 0.0f, ease);
-        anim.Duration(std::chrono::milliseconds(ms));
-        anim.StopBehavior(AnimationStopBehavior::SetToFinalValue);   // stopped early -> lands at 0
-        auto batch = comp.CreateScopedBatch(CompositionBatchTypes::Animation);
-        visual.StartAnimation(L"Translation.Y", anim);
-        batch.End();
-        const ULONGLONG t0 = GetTickCount64();
-        static std::atomic<int> logged{ 0 };
-        batch.Completed([t0](auto&&, auto&&) {
-            if (++logged <= 20) TapLog(L"slide-up: animation finished after %llu ms", GetTickCount64() - t0);
-        });
+        visual.StopAnimation(L"Translation.Y");
+        std::erase_if(g_slides, [&](const Slide& s) { return s.visual == visual; });
+        g_slides.push_back({ visual, fromDip, GetTickCount64(), ms });
+        SetOffset(visual, fromDip);   // first frame: still where Explorer's jump started
+        if (!g_renderingToken.value)
+            g_renderingToken = wux::Media::CompositionTarget::Rendering([](auto&&, auto&&) { StepSlides(); });
         return true;
     }
 
     // Puts every frame back at offset 0 (effect turned off, engine let go, or a failed start).
     void ResetSlides()
     {
+        g_slides.clear();
+        StopStepping();
         for (auto& frame : KnownFrames())
         {
             try
