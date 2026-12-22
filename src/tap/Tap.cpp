@@ -1287,50 +1287,139 @@ namespace
         return wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0;
     }
 
-    void SlideFrames(const RECT& window, LONG jumpPx, int ms)
+    // Every distinct taskbar frame we know about (several fills can share one frame).
+    std::vector<wux::FrameworkElement> KnownFrames()
     {
         std::vector<Fill> fills;
         {
             std::lock_guard lock(g_lock);
             fills = g_fills;
         }
-        int started = 0;
+        std::vector<wux::FrameworkElement> frames;
         for (auto& f : fills)
         {
-            auto frame = f.frame.get();
-            if (!frame) continue;
+            wux::FrameworkElement fr{ nullptr };
             try
             {
-                // Only the frame on the taskbar that moved (match on its horizontal centre).
-                if (auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(frame))
+                fr = f.frame.get();
+                if (!fr)
                 {
-                    auto r = peer.GetBoundingRectangle();
-                    const LONG fx = static_cast<LONG>(r.X + r.Width / 2);
-                    if (fx < window.left || fx >= window.right) continue;
+                    // No frame recorded: walk up from the fill to Taskbar.TaskbarFrame (or the
+                    // topmost element of that XAML island).
+                    if (auto shape = f.shape.get())
+                    {
+                        wux::DependencyObject node = shape;
+                        while (node)
+                        {
+                            if (auto fe = node.try_as<wux::FrameworkElement>())
+                            {
+                                fr = fe;
+                                if (std::wstring(winrt::get_class_name(fe)).find(L"TaskbarFrame") != std::wstring::npos) break;
+                            }
+                            node = wux::Media::VisualTreeHelper::GetParent(node);
+                        }
+                    }
                 }
-                else if (fills.size() > 1) continue;
-                double scale = 1.0;
-                try { if (auto root = frame.XamlRoot()) scale = root.RasterizationScale(); } catch (...) {}
-                if (scale <= 0) scale = 1.0;
-                const float from = static_cast<float>(jumpPx / scale);
+            }
+            catch (...) {}
+            if (fr && std::find(frames.begin(), frames.end(), fr) == frames.end()) frames.push_back(fr);
+        }
+        return frames;
+    }
 
-                using namespace winrt::Windows::UI::Composition;
-                wux::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(frame, true);
+    // One composition key-frame animation on the frame's own Visual: Translation.Y from the jump
+    // distance to 0. It is started once and runs on the compositor, so it needs no per-frame
+    // callback from Explorer's UI thread. A scoped batch reports when it has finished.
+    bool StartSlide(const wux::FrameworkElement& frame, float fromDip, int ms)
+    {
+        using namespace winrt::Windows::UI::Composition;
+        wux::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(frame, true);
+        auto visual = wux::Hosting::ElementCompositionPreview::GetElementVisual(frame);
+        auto comp = visual.Compositor();
+        auto anim = comp.CreateScalarKeyFrameAnimation();
+        auto ease = comp.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1.0f });   // quick ease-out
+        anim.InsertKeyFrame(0.0f, fromDip);
+        anim.InsertKeyFrame(1.0f, 0.0f, ease);
+        anim.Duration(std::chrono::milliseconds(ms));
+        anim.StopBehavior(AnimationStopBehavior::SetToFinalValue);   // stopped early -> lands at 0
+        auto batch = comp.CreateScopedBatch(CompositionBatchTypes::Animation);
+        visual.StartAnimation(L"Translation.Y", anim);
+        batch.End();
+        const ULONGLONG t0 = GetTickCount64();
+        static std::atomic<int> logged{ 0 };
+        batch.Completed([t0](auto&&, auto&&) {
+            if (++logged <= 20) TapLog(L"slide-up: animation finished after %llu ms", GetTickCount64() - t0);
+        });
+        return true;
+    }
+
+    // Puts every frame back at offset 0 (effect turned off, engine let go, or a failed start).
+    void ResetSlides()
+    {
+        for (auto& frame : KnownFrames())
+        {
+            try
+            {
                 auto visual = wux::Hosting::ElementCompositionPreview::GetElementVisual(frame);
-                auto comp = visual.Compositor();
-                auto anim = comp.CreateScalarKeyFrameAnimation();
-                // A quick ease-out (fast start, gentle landing).
-                auto ease = comp.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1.0f });
-                anim.InsertKeyFrame(0.0f, from);
-                anim.InsertKeyFrame(1.0f, 0.0f, ease);
-                anim.Duration(std::chrono::milliseconds(ms));
-                visual.StartAnimation(L"Translation.Y", anim);
-                ++started;
+                visual.StopAnimation(L"Translation.Y");
+                visual.Properties().InsertVector3(L"Translation", { 0.0f, 0.0f, 0.0f });
             }
             catch (...) {}
         }
+    }
+
+    void SlideFrames(const RECT& window, LONG jumpPx, int ms)
+    {
+        const auto frames = KnownFrames();
+        // Find the frame on the taskbar that moved, by horizontal centre. UI Automation reports
+        // screen pixels; if it doesn't (or a frame can't be measured) we try DIP-scaled values too.
+        std::vector<wux::FrameworkElement> targets;
+        std::wstring seen;
+        for (auto& frame : frames)
+        {
+            double scale = 1.0;
+            try { if (auto root = frame.XamlRoot()) scale = root.RasterizationScale(); } catch (...) {}
+            if (scale <= 0) scale = 1.0;
+            try
+            {
+                auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(frame);
+                if (!peer) continue;
+                auto r = peer.GetBoundingRectangle();
+                const double cx = r.X + r.Width / 2;
+                wchar_t buf[64];
+                swprintf_s(buf, L" [x=%.0f w=%.0f]", r.X, r.Width);
+                seen += buf;
+                const bool hit = (cx >= window.left && cx < window.right) ||
+                                 (cx * scale >= window.left && cx * scale < window.right);
+                if (hit) targets.push_back(frame);
+            }
+            catch (...) {}
+        }
+        const bool fallback = targets.empty();
+        if (fallback) targets = frames;   // couldn't tell which: a hidden taskbar sliding is invisible anyway
+
+        int started = 0;
+        HRESULT lastError = S_OK;
+        for (auto& frame : targets)
+        {
+            try
+            {
+                double scale = 1.0;
+                try { if (auto root = frame.XamlRoot()) scale = root.RasterizationScale(); } catch (...) {}
+                if (scale <= 0) scale = 1.0;
+                if (StartSlide(frame, static_cast<float>(jumpPx / scale), ms)) ++started;
+            }
+            catch (...) { lastError = winrt::to_hresult(); }
+        }
+        if (started == 0) ResetSlides();
         static int logged = 0;
-        if (logged < 20) { ++logged; TapLog(L"slide-up: taskbar jumped %ld px, animated %d frame(s) over %d ms", jumpPx, started, ms); }
+        if (logged < 20)
+        {
+            ++logged;
+            TapLog(L"slide-up: jumped %ld px; %zu frame(s) known%s, window x %ld..%ld%s; started %d over %d ms (error 0x%08X)",
+                   jumpPx, frames.size(), seen.c_str(), window.left, window.right, fallback ? L" (no match, all frames)" : L"",
+                   started, ms, static_cast<unsigned>(lastError));
+        }
     }
 
     void CALLBACK OnTaskbarMoved(HWINEVENTHOOK, DWORD, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD)
@@ -1388,6 +1477,7 @@ namespace
         {
             UnhookWinEvent(g_moveHook);
             g_moveHook = nullptr;
+            ResetSlides();
             TapLog(L"slide-up: off");
         }
     }
