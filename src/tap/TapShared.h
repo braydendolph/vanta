@@ -1,9 +1,17 @@
 // Shared between VantaEngine.exe and Vanta.Tap.dll.
-// The "Tap8" in the names is the protocol version: an older hook still loaded in Explorer
-// listens on different names and simply stays out of the way.
+// VANTA_TAP_ID is a fingerprint of the hook's source, worked out by CMake. Whenever the hook
+// changes, an update gets new names, so the engine loads the new hook into Explorer while the
+// older one, still listening on its old names, simply stays out of the way. No restart needed.
 #pragma once
 #include <windows.h>
 #include <guiddef.h>
+
+#ifndef VANTA_TAP_ID
+#define VANTA_TAP_ID "Tap8"
+#endif
+#define VANTA_TAP_W2(x) L##x
+#define VANTA_TAP_W(x) VANTA_TAP_W2(x)
+#define VANTA_TAP_NAME(suffix) L"Local\\Vanta." VANTA_TAP_W(VANTA_TAP_ID) L"." suffix
 
 // {0E15754A-6F20-4452-993D-498537079DED}
 inline constexpr CLSID CLSID_VantaTap =
@@ -11,14 +19,14 @@ inline constexpr CLSID CLSID_VantaTap =
 
 // Held by the engine while effects are on. When it is released (pause, quit or crash)
 // the TAP restores the taskbar's own background.
-inline constexpr wchar_t kTapHoldMutex[] = L"Local\\Vanta.Tap8.Hold";
+inline constexpr wchar_t kTapHoldMutex[] = VANTA_TAP_NAME(L"Hold");
 // Set by the engine to ask an already-loaded TAP to take over again.
-inline constexpr wchar_t kTapRehide[] = L"Local\\Vanta.Tap8.Rehide";
+inline constexpr wchar_t kTapRehide[] = VANTA_TAP_NAME(L"Rehide");
 // Exists while the TAP is loaded in Explorer.
-inline constexpr wchar_t kTapLoaded[] = L"Local\\Vanta.Tap8.Loaded";
+inline constexpr wchar_t kTapLoaded[] = VANTA_TAP_NAME(L"Loaded");
 // Shared memory with what each taskbar should look like, and the event that says it changed.
-inline constexpr wchar_t kTapStateMap[] = L"Local\\Vanta.Tap8.State";
-inline constexpr wchar_t kTapApply[] = L"Local\\Vanta.Tap8.Apply";
+inline constexpr wchar_t kTapStateMap[] = VANTA_TAP_NAME(L"State");
+inline constexpr wchar_t kTapApply[] = VANTA_TAP_NAME(L"Apply");
 
 // Same numbers as vanta::LookMode.
 enum TapMode : int { TapClear = 0, TapBlur = 1, TapTint = 2, TapNormal = 3, TapGlass = 4 };

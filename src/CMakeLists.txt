@@ -13,6 +13,15 @@ add_link_options(/LTCG /OPT:REF /OPT:ICF)
 # C++/WinRT headers ship with the Windows SDK; the build script passes their folder in.
 set(CPPWINRT_INCLUDE "" CACHE PATH "Windows SDK cppwinrt include folder")
 
+# Fingerprint of the hook's source: engine and hook both use it in their shared names, so a
+# changed hook is always loaded fresh after an update (see tap/TapShared.h).
+file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/tap/Tap.cpp" _tap_cpp)
+file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/tap/TapShared.h" _tap_h)
+string(SHA1 _tap_all "${_tap_cpp}${_tap_h}")
+string(SUBSTRING "${_tap_all}" 0 8 VANTA_TAP_ID)
+message(STATUS "Taskbar hook id: Tap-${VANTA_TAP_ID}")
+add_compile_definitions(VANTA_TAP_ID="Tap-${VANTA_TAP_ID}")
+
 # ---- VantaEngine.exe: tiny background process ----
 add_executable(VantaEngine WIN32
     engine/main.cpp
