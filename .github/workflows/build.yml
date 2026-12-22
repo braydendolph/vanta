@@ -166,7 +166,16 @@ jobs:
           Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons' -Wait
           $a = Ini 'IconResource'
           Write-Host "A: $a"
-          if ($a -notlike '*mac.ico*') { throw "style A didn't apply" }
+          if ($a -notlike '*mac-v2.ico*') { throw "style A didn't apply" }
+          # The desktop reads the small sizes: they must be classic bitmaps, not PNG.
+          $macIco = [IO.File]::ReadAllBytes("$env:LOCALAPPDATA\Vanta\folder-icons\mac-v2.ico")
+          $count = [BitConverter]::ToUInt16($macIco, 4)
+          for ($k = 0; $k -lt $count; $k++) {
+            $e = 6 + 16 * $k; $size = $macIco[$e]; $off = [BitConverter]::ToUInt32($macIco, $e + 12)
+            $png = $macIco[$off] -eq 0x89 -and $macIco[$off + 1] -eq 0x50
+            if ($size -ne 0 -and $png) { throw "Mac icon: the ${size}px image is PNG; the desktop can't read it" }
+          }
+          Write-Host "A: Mac icon has $count sizes, small ones are bitmaps"
 
           Start-Process dist/Vanta/Vanta.exe -ArgumentList '--folder-icons', '--restore' -Wait
           $c = Test-Path (Join-Path $f 'desktop.ini')
