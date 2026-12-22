@@ -1,5 +1,5 @@
 // Shared between VantaEngine.exe and Vanta.Tap.dll.
-// The "Tap9" in the names is the protocol version: an older hook still loaded in Explorer
+// The "Tap10" in the names is the protocol version: an older hook still loaded in Explorer
 // listens on different names and simply stays out of the way.
 #pragma once
 #include <windows.h>
@@ -11,14 +11,14 @@ inline constexpr CLSID CLSID_VantaTap =
 
 // Held by the engine while effects are on. When it is released (pause, quit or crash)
 // the TAP restores the taskbar's own background.
-inline constexpr wchar_t kTapHoldMutex[] = L"Local\\Vanta.Tap9.Hold";
+inline constexpr wchar_t kTapHoldMutex[] = L"Local\\Vanta.Tap10.Hold";
 // Set by the engine to ask an already-loaded TAP to take over again.
-inline constexpr wchar_t kTapRehide[] = L"Local\\Vanta.Tap9.Rehide";
+inline constexpr wchar_t kTapRehide[] = L"Local\\Vanta.Tap10.Rehide";
 // Exists while the TAP is loaded in Explorer.
-inline constexpr wchar_t kTapLoaded[] = L"Local\\Vanta.Tap9.Loaded";
+inline constexpr wchar_t kTapLoaded[] = L"Local\\Vanta.Tap10.Loaded";
 // Shared memory with what each taskbar should look like, and the event that says it changed.
-inline constexpr wchar_t kTapStateMap[] = L"Local\\Vanta.Tap9.State";
-inline constexpr wchar_t kTapApply[] = L"Local\\Vanta.Tap9.Apply";
+inline constexpr wchar_t kTapStateMap[] = L"Local\\Vanta.Tap10.State";
+inline constexpr wchar_t kTapApply[] = L"Local\\Vanta.Tap10.Apply";
 
 // Same numbers as vanta::LookMode.
 enum TapMode : int { TapClear = 0, TapBlur = 1, TapTint = 2, TapNormal = 3, TapGlass = 4 };

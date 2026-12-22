@@ -292,19 +292,10 @@ namespace vanta
             // makes the XAML fill see-through. A XAML HostBackdrop acrylic turned solid black as
             // soon as the taskbar was clicked (activation drops the host backdrop), while a DWM
             // accent survives activation and is re-asserted by Reapply anyway.
-            // Blur's colour and strength are painted by the hook as a see-through layer over the
-            // blur (DWM's system backdrop ignores the accent tint), so the accent itself carries
-            // no tint then - otherwise builds that do honour it would get the tint twice.
             const bool dwmBlur = want.mode == LookMode::Glass || want.mode == LookMode::Blur;
-            const Look accent = !hookPaints ? want
-                              : !dwmBlur ? Look{ LookMode::Clear, 0 }
-                              : want.mode == LookMode::Blur ? Look{ LookMode::Blur, 0 }
-                              : want;
+            const Look accent = hookPaints && !dwmBlur ? Look{ LookMode::Clear, 0 } : want;
             if (!bar.applied || !SameLook(want, bar.look) || !SameLook(accent, bar.accent))
             {
-                static const wchar_t* names[] = { L"desktop", L"maximized", L"start" };
-                Log(L"taskbar %p -> %s (mode %d, color %08X)", bar.hwnd, names[static_cast<int>(state)],
-                    static_cast<int>(want.mode), static_cast<unsigned>(want.argb));
                 bar.look = want;
                 bar.accent = accent;
                 bar.applied = true;

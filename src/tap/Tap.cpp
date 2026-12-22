@@ -17,7 +17,6 @@
 //
 // This is an independent implementation of the technique popularised by TranslucentTB.
 
-#include <functional>
 #include <unknwn.h>
 #include <windows.h>
 #include <ocidl.h>
@@ -124,8 +123,6 @@ namespace
     HANDLE g_applyEvent = nullptr;
     bool g_watcherStarted = false;
     bool g_painting = false;         // UI thread: we are assigning Fill ourselves
-    std::vector<winrt::Windows::System::DispatcherQueueTimer> g_dumpTimers; // kept alive until they fire
-    bool g_borderOn = false;         // UI thread: what ApplyAll last did with the border line
 
     TapState ReadState()
     {
@@ -163,19 +160,15 @@ namespace
     // ACCENT_ENABLE_ACRYLICBLURBEHIND accent (re-asserted on activation and every second),
     // and here we just make Explorer's XAML fill see-through so that blur shows. A transparent
     // SolidColorBrush can never turn black, whatever happens to focus.
-    // Blur's colour and strength: on current builds the blur itself comes from DWM's system
-    // backdrop, which ignores the accent's tint colour. So the tint is painted here, as a
-    // see-through SolidColorBrush (the chosen colour at the chosen strength) on top of the blur.
-    // A SolidColorBrush never depends on the host backdrop, so it can't turn black either.
     wux::Media::Brush MakeBrush(int mode, DWORD argb)
     {
         using namespace wux::Media;
         switch (mode)
         {
         case TapTint:
-        case TapBlur:
             return SolidColorBrush(ColorOf(argb));
         case TapGlass:
+        case TapBlur:   // tint is applied by the DWM accent, not here
         case TapClear:
         default:
             return SolidColorBrush(winrt::Windows::UI::Colors::Transparent());
@@ -201,21 +194,9 @@ namespace
                 if (auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(frame))
                 {
                     auto r = peer.GetBoundingRectangle();
-                    // Match on the horizontal centre only: an auto-hidden taskbar slides down off
-                    // its monitor, so its vertical centre is outside every monitor rectangle and
-                    // the old point test fell back to the first taskbar's look.
-                    const LONG cx = static_cast<LONG>(r.X + r.Width / 2);
-                    const LONG cy = static_cast<LONG>(r.Y + r.Height / 2);
-                    const TapBar* best = nullptr;
-                    LONG bestDy = LONG_MAX;
+                    POINT center{ static_cast<LONG>(r.X + r.Width / 2), static_cast<LONG>(r.Y + r.Height / 2) };
                     for (int i = 0; i < state.count; ++i)
-                    {
-                        const RECT& m = state.bars[i].monitor;
-                        if (cx < m.left || cx >= m.right) continue;
-                        const LONG dy = cy < m.top ? m.top - cy : cy >= m.bottom ? cy - m.bottom + 1 : 0;
-                        if (dy < bestDy) { bestDy = dy; best = &state.bars[i]; }
-                    }
-                    if (best) return best;
+                        if (PtInRect(&state.bars[i].monitor, center)) return &state.bars[i];
                 }
             }
         }
@@ -278,61 +259,7 @@ namespace
             if (auto s = f.shape.get(); s && s == shape) f.ours = brush;
     }
 
-    // Diagnostics: one dump per taskbar frame of what sits in its top few pixels (type, name,
-    // position, size, opacity, colour), so a stray line can be traced to the element drawing it.
-    void DumpFrameTop(const wux::FrameworkElement& frame)
-    {
-        using namespace wux::Media;
-        int count = 0;
-        std::function<void(const wux::DependencyObject&, int)> walk = [&](const wux::DependencyObject& node, int depth)
-        {
-            if (count > 120 || depth > 9) return;
-            const int n = VisualTreeHelper::GetChildrenCount(node);
-            for (int i = 0; i < n && count <= 120; ++i)
-            {
-                auto child = VisualTreeHelper::GetChild(node, i);
-                auto fe = child.try_as<wux::FrameworkElement>();
-                if (!fe) { walk(child, depth + 1); continue; }
-                try
-                {
-                    auto p = fe.TransformToVisual(frame).TransformPoint({ 0, 0 });
-                    const double h = fe.ActualHeight(), w = fe.ActualWidth();
-                    // Only what reaches into the top 4 px of the frame and is wide (a line candidate).
-                    if (p.Y <= 4 && w >= 200 && fe.Visibility() == wux::Visibility::Visible)
-                    {
-                        std::wstring color;
-                        Brush brush{ nullptr };
-                        if (auto sh = fe.try_as<Shape>()) brush = sh.Fill();
-                        else if (auto b = fe.try_as<wux::Controls::Border>()) brush = b.Background();
-                        else if (auto pn = fe.try_as<wux::Controls::Panel>()) brush = pn.Background();
-                        if (auto sc = brush.try_as<SolidColorBrush>())
-                        {
-                            auto c = sc.Color();
-                            wchar_t buf[24];
-                            swprintf_s(buf, L"#%02X%02X%02X%02X", c.A, c.R, c.G, c.B);
-                            color = buf;
-                        }
-                        else if (brush) color = std::wstring(winrt::get_class_name(brush));
-                        ++count;
-                        TapLog(L"  top: d=%d %s '%s' y=%.1f h=%.1f w=%.0f opacity=%.2f fill=%s", depth,
-                               std::wstring(winrt::get_class_name(fe)).c_str(), std::wstring(fe.Name()).c_str(),
-                               p.Y, h, w, fe.Opacity(), color.empty() ? L"-" : color.c_str());
-                    }
-                }
-                catch (...) {}
-                walk(child, depth + 1);
-            }
-        };
-        try
-        {
-            TapLog(L"taskbar frame %.0fx%.0f - elements along its top edge:", frame.ActualWidth(), frame.ActualHeight());
-            walk(frame, 0);
-        }
-        catch (...) {}
-    }
-
     void ApplyAll();
-    void QueueReapply();
 
     // Explorer re-assigns BackgroundFill on some state changes (activation, theme, hover).
     // When that happens while we are in charge, keep its new brush as the one to restore
@@ -356,39 +283,7 @@ namespace
                 reapply = true;
             }
         }
-        if (reapply)
-        {
-            static std::atomic<int> logged{ 0 };
-            if (++logged <= 10) TapLog(L"Explorer replaced the taskbar background; painting it again");
-        }
         if (!reapply) return;
-        QueueReapply();
-    }
-
-    // Explorer's visual states can show the border line again (Opacity / Visibility) when a
-    // window is maximized or the taskbar is activated. Hide it again while Border is off.
-    void OnStrokeChanged(const wux::DependencyObject& sender, const wux::DependencyProperty&)
-    {
-        if (g_painting || g_borderOn) return;
-        {
-            std::lock_guard lock(g_lock);
-            if (!g_active) return;
-        }
-        auto el = sender.try_as<UIElement>();
-        if (!el) return;
-        try
-        {
-            if (el.Visibility() == wux::Visibility::Collapsed && el.Opacity() == 0.0) return;
-        }
-        catch (...) { return; }
-        static std::atomic<int> logged{ 0 };
-        if (++logged <= 10) TapLog(L"Explorer showed the border line again; hiding it");
-        QueueReapply();
-    }
-
-    // Re-applies our looks on the UI thread, at most 10 times a second (no tug-of-war with Explorer).
-    void QueueReapply()
-    {
         winrt::Windows::System::DispatcherQueue dq{ nullptr };
         {
             std::lock_guard lock(g_lock);
@@ -427,6 +322,8 @@ namespace
             return;
         }
 
+        static std::atomic<int> logged{ 0 };
+        if (++logged <= 10) TapLog(L"Explorer replaced the taskbar background; painting it again");
         // Not from inside Explorer's own property change: queue it on the UI thread.
         if (!dq || !dq.TryEnqueue([] { ApplyAll(); })) ApplyAll();
     }
@@ -1281,7 +1178,7 @@ namespace
             for (auto& f : fills)
                 if (auto s = f.shape.get()) { try { s.Fill(f.original); s.Opacity(1.0); RememberOurs(s, nullptr); } catch (...) {} }
             for (auto& st : strokes)
-                if (auto e = st.element.get()) { try { e.Opacity(1.0); e.Visibility(wux::Visibility::Visible); } catch (...) {} }
+                if (auto e = st.element.get()) { try { e.Opacity(1.0); } catch (...) {} }
             EnumWindows(SetTaskbarBorder, 1);
             { BackdropArgs a{ nullptr, true }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
             ApplyDock(false, g_dockScale.load());
@@ -1308,19 +1205,8 @@ namespace
             catch (...) {}
         }
         g_painting = false;
-        g_painting = true;
-        g_borderOn = border;
         for (auto& st : strokes)
-            if (auto e = st.element.get())
-            {
-                try
-                {
-                    e.Opacity(border ? 1.0 : 0.0);
-                    e.Visibility(border ? wux::Visibility::Visible : wux::Visibility::Collapsed);
-                }
-                catch (...) {}
-            }
-        g_painting = false;
+            if (auto e = st.element.get()) { try { e.Opacity(border ? 1.0 : 0.0); } catch (...) {} }
         EnumWindows(SetTaskbarBorder, border ? 1 : 0);
     }
 
@@ -1530,25 +1416,7 @@ namespace
                 try { shape.RegisterPropertyChangedCallback(Shape::FillProperty(), &OnFillChanged); }
                 catch (...) {}
                 if (auto frameObj = FromHandle(frameHandle))
-                    if (auto fe = frameObj.try_as<wux::FrameworkElement>())
-                    {
-                        f.frame = winrt::make_weak(fe);
-                        // Once laid out, log what sits along the frame's top edge (diagnostics).
-                        auto weak = winrt::make_weak(fe);
-                        if (auto dq = winrt::Windows::System::DispatcherQueue::GetForCurrentThread())
-                        {
-                            auto timer = dq.CreateTimer();
-                            timer.Interval(std::chrono::seconds(3));
-                            timer.IsRepeating(false);
-                            timer.Tick([weak](auto&& t, auto&&) {
-                                if (auto frame = weak.get()) DumpFrameTop(frame);
-                                try { t.Stop(); } catch (...) {}
-                            });
-                            timer.Start();
-                            std::lock_guard lock(g_lock);
-                            g_dumpTimers.push_back(timer);
-                        }
-                    }
+                    if (auto fe = frameObj.try_as<wux::FrameworkElement>()) f.frame = winrt::make_weak(fe);
                 std::lock_guard lock(g_lock);
                 g_fills.push_back(std::move(f));
             }
@@ -1556,12 +1424,6 @@ namespace
             {
                 auto el = obj.try_as<UIElement>();
                 if (!el) return;
-                try
-                {
-                    el.RegisterPropertyChangedCallback(UIElement::OpacityProperty(), &OnStrokeChanged);
-                    el.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(), &OnStrokeChanged);
-                }
-                catch (...) {}
                 std::lock_guard lock(g_lock);
                 g_strokes.push_back(Stroke{ winrt::make_weak(el) });
             }
