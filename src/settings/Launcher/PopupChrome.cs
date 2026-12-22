@@ -33,7 +33,12 @@ internal sealed class PopupChrome
 
     public bool IsHidden => _hidden;
 
-    public PopupChrome(Window window)
+    /// <param name="nativeFrame">
+    /// True: a real Windows 11 window frame (DWM's rounded corners, thin border and shadow, like
+    /// any app window), with the content filling it. False: borderless and per-pixel transparent,
+    /// the content draws its own shape (the full-screen launcher).
+    /// </param>
+    public PopupChrome(Window window, bool nativeFrame = false)
     {
         _window = window;
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
@@ -45,16 +50,26 @@ internal sealed class PopupChrome
             p.IsMaximizable = false;
             p.IsMinimizable = false;
             p.IsAlwaysOnTop = true;
-            p.SetBorderAndTitleBar(false, false);
+            p.SetBorderAndTitleBar(nativeFrame, false);
         }
         aw.IsShownInSwitchers = false;
 
-        // No DWM corners, border or backdrop: the content draws its own rounded glass.
-        int noRound = 1; // DWMWCP_DONOTROUND
-        DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref noRound, sizeof(int));
-        int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
-        DwmSetWindowAttribute(Hwnd, 34 /* DWMWA_BORDER_COLOR */, ref noBorder, sizeof(int));
-        window.SystemBackdrop = new TransparentBackdrop();
+        if (nativeFrame)
+        {
+            int round = 2; // DWMWCP_ROUND: the same corners as every Windows 11 app window
+            DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int));
+            int dark = 1;  // dark border, matching the frosted content
+            DwmSetWindowAttribute(Hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref dark, sizeof(int));
+        }
+        else
+        {
+            // No DWM corners, border or backdrop: the content draws its own shape.
+            int noRound = 1; // DWMWCP_DONOTROUND
+            DwmSetWindowAttribute(Hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref noRound, sizeof(int));
+            int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            DwmSetWindowAttribute(Hwnd, 34 /* DWMWA_BORDER_COLOR */, ref noBorder, sizeof(int));
+            window.SystemBackdrop = new TransparentBackdrop();
+        }
 
         _subclass = WndProc;
         SetWindowSubclass(Hwnd, _subclass, 1, 0);

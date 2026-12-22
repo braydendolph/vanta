@@ -62,6 +62,8 @@ public sealed class VantaConfig
     public FolderStyle FolderStyle { get; set; } = FolderStyle.Glass;
     public WindowLook FolderLook { get; set; } = WindowLook.Clear;
     public bool FolderRename { get; set; } = true;
+    /// <summary>Open-in-Explorer and close buttons in the folder window. Off: a minimal window (Esc or a click outside closes it).</summary>
+    public bool FolderButtons { get; set; } = true;
 
     // [Launcher]
     public bool LauncherShortcut { get; set; } = true;
@@ -167,6 +169,7 @@ public sealed class VantaConfig
             _ => ini.Get("Folders", "Glass", "").Length > 0 ? WindowLook.Glass : WindowLook.Clear,
         };
         c.FolderRename = Bool(ini, "Folders", "Rename", c.FolderRename);
+        c.FolderButtons = Bool(ini, "Folders", "Buttons", c.FolderButtons);
 
         c.LauncherShortcut = Bool(ini, "Launcher", "StartMenuShortcut", c.LauncherShortcut);
 
@@ -200,6 +203,7 @@ public sealed class VantaConfig
         ini.Set("Folders", "Style", FolderStyle switch { FolderStyle.Mac => "a", FolderStyle.Windows => "c", _ => "b" });
         ini.Set("Folders", "Look", FolderLook.ToString().ToLowerInvariant());
         ini.Set("Folders", "Rename", B(FolderRename));
+        ini.Set("Folders", "Buttons", B(FolderButtons));
         // Older keys (fixed sizes since 0.4, Glass replaced by Look in 0.5).
         foreach (var old in new[] { "Columns", "MaxRows", "IconSize", "Blur", "Tint", "Glass" }) ini.Remove("Folders", old);
 

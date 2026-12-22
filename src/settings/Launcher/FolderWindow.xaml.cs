@@ -27,7 +27,7 @@ public sealed partial class FolderWindow : Window
     public const string WindowTitle = "Vanta folder";   // the engine finds us by this title
     public const uint RequestTag = 0x564E5446;           // 'VNTF', same as the engine
 
-    private const double CardWidth = 560, Margin = 1, Radius = 30, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
+    private const double CardWidth = 560, HeaderHeight = 52, PadTop = 10, PadBottom = 22, PadX = 26;
     private const int Columns = 4, MaxVisibleRows = 4;
     private const int IconPixels = 128;      // 2x the 64 px icons
     private static readonly GridMetrics Metrics = new(Columns, 1, (CardWidth - 2 * PadX) / Columns, 106, 64, 12);
@@ -43,7 +43,7 @@ public sealed partial class FolderWindow : Window
     };
     private string _path = "";
     private WindowLook _look = WindowLook.Clear;
-    private bool _rename = true, _renaming, _dismissing;
+    private bool _rename = true, _buttons = true, _renaming, _dismissing;
     private double _scale = 1;
     private long _lastCapture;
 
@@ -51,7 +51,7 @@ public sealed partial class FolderWindow : Window
     {
         InitializeComponent();
         Title = WindowTitle;
-        _chrome = new PopupChrome(this);
+        _chrome = new PopupChrome(this, nativeFrame: true);
         _chrome.Deactivated += Dismiss;
         _chrome.Request = OnRequest;
         // While dragged, the window is left out of screen captures so the glass can follow the
@@ -71,9 +71,7 @@ public sealed partial class FolderWindow : Window
 
         TitleHost.Children.Add(Motion.WithTextShadow(_title, 6, 0.55f));
         _title.Tapped += Title_Tapped;
-        Motion.RoundClip(Card, (float)Radius);
-        Motion.SetOpacityNow(Stage, 0);
-        PopupChrome.Log("folder window process ready (pop-out over a desktop snapshot)");
+        PopupChrome.Log("folder window process ready (Windows frame, frosted desktop behind)");
     }
 
     private DispatcherQueueTimer Timer(TimeSpan interval, Action tick)
@@ -114,42 +112,31 @@ public sealed partial class FolderWindow : Window
         var cfg = VantaConfig.Load();
         _look = cfg.FolderLook;
         _rename = cfg.FolderRename;
+        _buttons = cfg.FolderButtons;
+        HeaderButtons.Visibility = _buttons ? Visibility.Visible : Visibility.Collapsed;
         _title.Text = FolderName(path);
         Problem.Visibility = Visibility.Collapsed;
 
         var items = AppCatalog.FolderItems(path);
         int rows = Math.Clamp((items.Count + Columns - 1) / Columns, 1, MaxVisibleRows);
 
-        // Size and place (physical pixels) while still hidden.
+        // Size and place (physical pixels) while still hidden. The window is exactly the card:
+        // Windows draws its rounded corners, border and shadow.
         GetCursorPos(out var cur);
         int px = anchor is { } a ? (a[0] + a[2]) / 2 : cur.X, py = anchor is { } b ? (b[1] + b[3]) / 2 : cur.Y;
         _scale = PopupChrome.ScaleAt(px, py);
         double cardH = HeaderHeight + PadTop + rows * Metrics.CellHeight + PadBottom;
-        int w = (int)Math.Ceiling((CardWidth + 2 * Margin) * _scale), h = (int)Math.Ceiling((cardH + 2 * Margin) * _scale);
+        int w = (int)Math.Ceiling(CardWidth * _scale), h = (int)Math.Ceiling(cardH * _scale);
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(px, py), DisplayAreaFallback.Nearest).WorkArea;
         int x = area.X + (area.Width - w) / 2, y = area.Y + (area.Height - h) / 2;
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
-        // The window is cut to the card's shape, 1 px outside it. The card's own smooth edge sits
-        // inside the cut, and the hairline between them shows the desktop image, so the edge is
-        // clean and nothing stale can show around the card (animated wallpapers, windows behind).
-        _chrome.SetRoundRegion(w, h, (int)Math.Round((Radius + Margin) * _scale));
-
-        Card.Width = CardWidth;
-        Card.Height = cardH;
-        Card.Margin = new Thickness(Margin);
-        Canvas.SetLeft(Frosted, -Margin);
-        Canvas.SetTop(Frosted, -Margin);
-        Frosted.Width = Behind.Width = w / _scale;
-        Frosted.Height = Behind.Height = h / _scale;
         ApplyLook();
         RefreshBehind(throttle: false);
 
         BuildTiles(items);
         AppCatalog.LoadIcons(DispatcherQueue, items, IconPixels);
 
-        Motion.SetOpacityNow(Stage, 0);
         _chrome.BringToFront();
-        Motion.ScaleFade(Stage, 0.96f, 1f, 0f, 1f, 180, new Vector2((float)(w / _scale / 2), (float)(h / _scale / 2)));
         PopupChrome.SignalFolderShown();
     }
 
@@ -194,20 +181,25 @@ public sealed partial class FolderWindow : Window
         Frosted.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Re-reads the desktop behind the window (sharp for the edges, blurred for the glass).</summary>
+    /// <summary>Re-reads the desktop behind the window, blurred, for the frosted background.</summary>
     private void RefreshBehind(bool throttle)
     {
         long now = Environment.TickCount64;
         if (throttle && now - _lastCapture < 33) return;
-        // Once shown, only while it's left out of captures (else we'd capture ourselves).
-        if (!_chrome.IsHidden && !_dragging && Motion.V(Stage).Opacity > 0.01f) return;
         _lastCapture = now;
         if (!GetWindowRect(_chrome.Hwnd, out var r)) return;
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
-        Behind.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, 1, 0, Behind.Source as WriteableBitmap) ?? Behind.Source;
-        // Blur at a fraction of the size: cheap, smooth, and no halo at the edges.
-        var (s, radius) = BlurFor();
-        Frosted.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, s, radius, Frosted.Source as WriteableBitmap) ?? Frosted.Source;
+        // While the window is on screen (dragging, or another folder opened over it), leave it
+        // out of the capture so we see what is behind it, not ourselves.
+        bool shown = !_chrome.IsHidden;
+        bool excluded = shown && !_dragging && ScreenSnapshot.ExcludeFromCapture(_chrome.Hwnd, true);
+        try
+        {
+            // Blur at a fraction of the size: cheap, smooth, and no halo at the edges.
+            var (s, radius) = BlurFor();
+            Frosted.Source = ScreenSnapshot.Capture(r.Left, r.Top, w, h, s, radius, Frosted.Source as WriteableBitmap) ?? Frosted.Source;
+        }
+        finally { if (excluded) ScreenSnapshot.ExcludeFromCapture(_chrome.Hwnd, false); }
     }
 
     // ---- closing ----
@@ -217,14 +209,10 @@ public sealed partial class FolderWindow : Window
         if (_dismissing || _chrome.IsHidden) return;
         _dismissing = true;
         EndRename(save: false);
-        Motion.ScaleFade(Stage, 1f, 0.97f, 1f, 0f, 120, done: () =>
-        {
-            if (!_dismissing) return;   // reopened meanwhile
-            _chrome.Hide();
-            Tiles.Children.Clear();
-            _idle.Start();
-            _trim.Start();
-        });
+        _chrome.Hide();
+        Tiles.Children.Clear();
+        _idle.Start();
+        _trim.Start();
     }
 
     private void Exit()
@@ -245,14 +233,6 @@ public sealed partial class FolderWindow : Window
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_path}\"") { UseShellExecute = true })?.Dispose(); }
         catch { }
-        Dismiss();
-    }
-
-    // A click in the margin around the card counts as outside.
-    private void Root_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        for (var d = e.OriginalSource as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
-            if (ReferenceEquals(d, Card)) return;
         Dismiss();
     }
 

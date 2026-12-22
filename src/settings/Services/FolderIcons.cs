@@ -174,7 +174,7 @@ public static class FolderIcons
     private static string? MacIcon()
     {
         var src = Path.Combine(AppContext.BaseDirectory, "Assets", "MacFolder.ico");
-        var dst = Path.Combine(IconDir, "mac.ico");
+        var dst = Path.Combine(IconDir, "mac-v2.ico")   // new name: Explorer cached the old one as a plain folder;
         if (!File.Exists(src)) return null;
         if (!File.Exists(dst) || new FileInfo(dst).Length != new FileInfo(src).Length) File.Copy(src, dst, true);
         return dst;

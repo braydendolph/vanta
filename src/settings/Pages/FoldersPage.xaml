@@ -127,6 +127,10 @@
                                Description="Click the title in an open folder to rename it. Enter saves, Esc cancels.">
                     <ToggleSwitch x:Name="RenameSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="RenameSwitch_Toggled"/>
                 </c:SettingCard>
+                <c:SettingCard Header="Buttons in the folder window" Glyph="&#xE8A7;"
+                               Description="Open in File Explorer and close. Off for a minimal look: Esc or a click outside still closes it.">
+                    <ToggleSwitch x:Name="ButtonsSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="ButtonsSwitch_Toggled"/>
+                </c:SettingCard>
                 <c:SettingCard Header="Try it" Glyph="&#xE768;" Description="Opens one of your desktop folders.">
                     <Button Content="Preview" Click="Preview_Click"/>
                 </c:SettingCard>

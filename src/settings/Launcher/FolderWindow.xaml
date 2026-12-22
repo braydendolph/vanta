@@ -4,21 +4,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Vanta folder">
 
-    <!-- A small rounded pop-out window, cut to the card's shape. Its bottom layer is an image of
-         the desktop right behind it, so its edge always looks like the desktop: no black, no
-         border, no jagged edge. -->
-    <Grid x:Name="Root" Background="Transparent" Tapped="Root_Tapped" PreviewKeyDown="Root_PreviewKeyDown">
-        <Image x:Name="Behind" Stretch="Fill" IsHitTestVisible="False"/>
-
+    <!-- A small pop-out window with a real Windows 11 frame (rounded corners, thin border and
+         shadow drawn by Windows, like the Vanta window). Inside: the desktop behind it, frosted. -->
+    <Grid x:Name="Root" Background="#FF1B1E22" PreviewKeyDown="Root_PreviewKeyDown">
         <Grid x:Name="Stage">
-            <Grid x:Name="Shadow" IsHitTestVisible="False"/>
-
-            <Grid x:Name="Card" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <Grid x:Name="Card">
                 <!-- The desktop behind, blurred, inside the card only (like an iPhone folder: no edge line). -->
-                <Canvas IsHitTestVisible="False">
-                    <Image x:Name="Frosted" Stretch="Fill"/>
-                </Canvas>
-                <Border x:Name="Face" CornerRadius="30" IsHitTestVisible="False"/>
+                <Image x:Name="Frosted" Stretch="Fill" IsHitTestVisible="False"/>
+                <Border x:Name="Face" IsHitTestVisible="False"/>
 
                 <Grid>
                     <Grid.RowDefinitions>
@@ -48,7 +41,7 @@
                             </TextBox.Resources>
                         </TextBox>
 
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
+                        <StackPanel x:Name="HeaderButtons" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
                             <StackPanel.Resources>
                                 <SolidColorBrush x:Key="ButtonBackground" Color="#24FFFFFF"/>
                                 <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#38FFFFFF"/>

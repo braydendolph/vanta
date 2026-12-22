@@ -26,6 +26,7 @@ public sealed partial class FoldersPage : Page
         var cfg = VantaConfig.Load();
         EnabledSwitch.IsOn = cfg.FolderGrids;
         RenameSwitch.IsOn = cfg.FolderRename;
+        ButtonsSwitch.IsOn = cfg.FolderButtons;
         _loading = false;
         Refresh(cfg);
     }
@@ -65,6 +66,7 @@ public sealed partial class FoldersPage : Page
 
     private void EnabledSwitch_Toggled(object sender, RoutedEventArgs e) => Change(c => c.FolderGrids = EnabledSwitch.IsOn);
     private void RenameSwitch_Toggled(object sender, RoutedEventArgs e) => Change(c => c.FolderRename = RenameSwitch.IsOn);
+    private void ButtonsSwitch_Toggled(object sender, RoutedEventArgs e) => Change(c => c.FolderButtons = ButtonsSwitch.IsOn);
 
     private void Style_Click(object sender, RoutedEventArgs e) => Change(c => c.FolderStyle = ((Button)sender).Tag switch
     {

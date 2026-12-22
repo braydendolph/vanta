@@ -230,6 +230,11 @@ internal static class Tile
         ToolTipService.SetToolTip(button, e.Name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, e.Name);
         button.Click += (_, _) => invoke(e);
+        // Hover: a soft highlight behind the tile, instantly (no motion).
+        var hover = new SolidColorBrush(lightGlass ? Windows.UI.Color.FromArgb(0x14, 0, 0, 0) : Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+        var none = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        button.AddHandler(UIElement.PointerEnteredEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => button.Background = hover), true);
+        button.AddHandler(UIElement.PointerExitedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => button.Background = none), true);
 
 
         // Icon: shown at once if already loaded, otherwise faded in when it arrives.
