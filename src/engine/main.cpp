@@ -228,7 +228,7 @@ namespace
     // Peek shows and hides with the cascade effect when it's on.
     void PeekSetIcons(bool visible)
     {
-        if (g_cfg.peekCascade) desktop::SetIconsVisibleAnimated(visible);
+        if (g_cfg.peekCascade) desktop::SetIconsVisibleAnimated(visible, g_cfg.followWindows);
         else desktop::SetIconsVisible(visible);
     }
 

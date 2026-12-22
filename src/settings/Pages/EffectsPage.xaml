@@ -31,13 +31,15 @@
                 <ToggleSwitch x:Name="CascadeSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="CascadeSwitch_Toggled"/>
             </c:SettingCard>
 
-            <InfoBar x:Name="AnimationsNotice" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,8,0,0"
-                     Title="Animation effects are off in Windows"
-                     Message="Vanta follows that setting, so these effects are skipped until it's back on.">
-                <InfoBar.ActionButton>
-                    <HyperlinkButton Content="Open Windows settings" Click="OpenVisualEffects_Click"/>
-                </InfoBar.ActionButton>
-            </InfoBar>
+            <TextBlock Text="General" Style="{StaticResource SectionHeader}"/>
+            <c:SettingCard Header="Follow Windows animation setting" Glyph="&#xE771;"
+                           Description="Skip these effects whenever Windows' Animation effects is off.">
+                <ToggleSwitch x:Name="FollowSwitch" OnContent="" OffContent="" MinWidth="0" Toggled="FollowSwitch_Toggled"/>
+            </c:SettingCard>
+            <StackPanel x:Name="WindowsOffNote" Orientation="Horizontal" Spacing="6" Margin="4,2,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="WindowsOffText" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                <HyperlinkButton Content="Windows settings" Padding="2,0" FontSize="12" Click="OpenVisualEffects_Click"/>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </Page>

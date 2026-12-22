@@ -66,11 +66,13 @@ public sealed class VantaConfig
     // [Launcher]
     public bool LauncherShortcut { get; set; } = true;
 
-    // [Effects] - each on by default; all follow Windows' "Animation effects". Keep in step with engine Config.h.
+    // [Effects] - each on by default; they play even when Windows' "Animation effects" is off unless FollowWindows is on. Keep in step with engine Config.h.
     public bool TaskbarSlide { get; set; } = true;
     /// <summary>Slide-up duration in ms (80..600).</summary>
     public int TaskbarSlideMs { get; set; } = 150;
     public bool PeekCascade { get; set; } = true;
+    /// <summary>Skip the effects while Windows' "Animation effects" is off. Off by default: Vanta's effects always play.</summary>
+    public bool EffectsFollowWindows { get; set; }
 
     // ---- writing off the UI thread ------------------------------------------------
     // Saves hand the finished file contents to a background writer, so clicking a switch never waits on
@@ -178,6 +180,7 @@ public sealed class VantaConfig
         c.TaskbarSlide = Bool(ini, "Effects", "TaskbarSlide", c.TaskbarSlide);
         c.TaskbarSlideMs = Math.Clamp(Int(ini, "Effects", "TaskbarSlideMs", c.TaskbarSlideMs), 80, 600);
         c.PeekCascade = Bool(ini, "Effects", "PeekCascade", c.PeekCascade);
+        c.EffectsFollowWindows = Bool(ini, "Effects", "FollowWindows", c.EffectsFollowWindows);
         return c;
     }
 
@@ -216,6 +219,7 @@ public sealed class VantaConfig
         ini.Set("Effects", "TaskbarSlide", B(TaskbarSlide));
         ini.Set("Effects", "TaskbarSlideMs", Math.Clamp(TaskbarSlideMs, 80, 600).ToString(CultureInfo.InvariantCulture));
         ini.Set("Effects", "PeekCascade", B(PeekCascade));
+        ini.Set("Effects", "FollowWindows", B(EffectsFollowWindows));
 
         WriteIni(ini);
     }

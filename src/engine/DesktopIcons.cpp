@@ -153,11 +153,11 @@ namespace vanta::desktop
         if (HWND list = ListView(DefView())) SetWindowRgn(list, nullptr, TRUE);
     }
 
-    void SetIconsVisibleAnimated(bool visible)
+    void SetIconsVisibleAnimated(bool visible, bool followWindows)
     {
         if (g_cascade.timer) Finish();   // a new peek cuts the running one short, cleanly
         HWND list = ListView(DefView());
-        if (!list || (IsWindowVisible(list) != FALSE) == visible || !AnimationsOn())
+        if (!list || (IsWindowVisible(list) != FALSE) == visible || (followWindows && !AnimationsOn()))
         {
             SetIconsVisible(visible);
             return;

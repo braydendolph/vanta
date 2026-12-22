@@ -321,7 +321,7 @@ namespace vanta
                 const int dock = cfg.dock ? 1 : 0;
                 const int slideMs = cfg.taskbarSlide ? cfg.taskbarSlideMs : 0;
                 bool differs = st->count != static_cast<int>(m_bars.size()) || st->border != border
-                            || st->slideMs != slideMs
+                            || st->slideMs != slideMs || st->followWindows != (cfg.followWindows ? 1 : 0)
                             || st->dock != dock || st->dockScale != cfg.dockScale;
                 int n = 0;
                 for (const auto& bar : m_bars)
@@ -339,6 +339,7 @@ namespace vanta
                 st->dock = dock;
                 st->dockScale = cfg.dockScale;
                 st->slideMs = slideMs;
+                st->followWindows = cfg.followWindows ? 1 : 0;
                 if (differs || changed)
                 {
                     InterlockedIncrement(&st->version);

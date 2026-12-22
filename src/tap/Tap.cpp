@@ -1272,10 +1272,11 @@ namespace
     // this UI thread - no polling) and play a short composition animation on the taskbar's XAML
     // content: it starts pushed down by the distance the window jumped and eases to 0. The end
     // value is always 0, so nothing can stay offset; the window itself is never moved by us.
-    // Skipped when Windows' animation effects are off, or when Windows already moved the window
+    // Skipped when Windows' animation effects are off (only if "Follow Windows" is on), or when Windows already moved the window
     // in small steps (then it is animated already).
 
     std::atomic<int> g_slideMs{ 0 };
+    std::atomic<bool> g_slideFollowWindows{ false };   // skip while Windows' animation effects are off
     HWINEVENTHOOK g_moveHook = nullptr;          // UI thread only
     std::unordered_map<HWND, RECT> g_barRects;   // UI thread only
 
@@ -1353,9 +1354,12 @@ namespace
         const LONG jump = old.top - rc.top;   // > 0: moved up (a bottom taskbar appearing)
         if (old.left != rc.left || old.right != rc.right || old.bottom - old.top != h || h <= 0) return;
         if (jump < h * 6 / 10) return;        // not a reveal, or Windows animated it in steps itself
-        BOOL animations = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-        if (!animations) return;
+        if (g_slideFollowWindows.load())
+        {
+            BOOL animations = TRUE;
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+            if (!animations) return;
+        }
         SlideFrames(rc, (std::min)(jump, h), ms);
     }
 
@@ -1417,6 +1421,7 @@ namespace
         const TapState state = ReadState();
         { BackdropArgs a{ &state, false }; EnumWindows(SetTaskbarBackdrop, reinterpret_cast<LPARAM>(&a)); }
         ApplyDock(state.dock != 0, (std::clamp)(state.dockScale ? state.dockScale : 125, 110, 140));
+        g_slideFollowWindows.store(state.followWindows != 0);
         UpdateSlide(state.slideMs > 0 ? (std::clamp)(state.slideMs, 80, 600) : 0);
         const bool border = state.border != 0;
         g_painting = true;

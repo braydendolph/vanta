@@ -132,6 +132,7 @@ namespace vanta
         WritePrivateProfileStringW(L"Effects", L"TaskbarSlide", b(taskbarSlide), file.c_str());
         WritePrivateProfileStringW(L"Effects", L"TaskbarSlideMs", n(taskbarSlideMs).c_str(), file.c_str());
         WritePrivateProfileStringW(L"Effects", L"PeekCascade", b(peekCascade), file.c_str());
+        WritePrivateProfileStringW(L"Effects", L"FollowWindows", b(followWindows), file.c_str());
     }
 
     void Config::Load()
@@ -180,5 +181,6 @@ namespace vanta
         if (taskbarSlideMs < 80) taskbarSlideMs = 80;
         if (taskbarSlideMs > 600) taskbarSlideMs = 600;
         peekCascade = ReadBool(file, L"Effects", L"PeekCascade", def.peekCascade);
+        followWindows = ReadBool(file, L"Effects", L"FollowWindows", def.followWindows);
     }
 }

@@ -22,10 +22,28 @@ public sealed partial class EffectsPage : Page
         var cfg = VantaConfig.Load();
         SlideSwitch.IsOn = cfg.TaskbarSlide;
         CascadeSwitch.IsOn = cfg.PeekCascade;
+        FollowSwitch.IsOn = cfg.EffectsFollowWindows;
         SpeedBox.SelectedIndex = cfg.TaskbarSlideMs <= 190 ? 0 : cfg.TaskbarSlideMs <= 320 ? 1 : 2;
         _loading = false;
         UpdateEnabled();
-        AnimationsNotice.IsOpen = !WindowsAnimationsOn();
+        UpdateNote();
+    }
+
+    /// <summary>Only when Windows' animations are off: say whether Vanta's effects still play.</summary>
+    private void UpdateNote()
+    {
+        bool off = !WindowsAnimationsOn();
+        WindowsOffNote.Visibility = off ? Visibility.Visible : Visibility.Collapsed;
+        WindowsOffText.Text = FollowSwitch.IsOn
+            ? "Animation effects are off in Windows, so these effects are skipped."
+            : "Animation effects are off in Windows; Vanta's effects still play.";
+    }
+
+    private void FollowSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        UpdateNote();
+        bool on = FollowSwitch.IsOn;
+        Change(c => c.EffectsFollowWindows = on);
     }
 
     private void UpdateEnabled() => SpeedCard.Visibility = SlideSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
