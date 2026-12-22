@@ -67,6 +67,7 @@ public partial class App : Application
         var cfg = VantaConfig.Load();
         Task.Run(() => Shortcuts.SyncLauncher(cfg.LauncherShortcut));
         AppTheme.Load();
+        Updater.StartBackgroundCheck();
         Window = new MainWindow();
         AppTheme.Apply();
         Window.Activate();

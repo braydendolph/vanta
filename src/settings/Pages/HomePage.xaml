@@ -15,6 +15,13 @@
     <ScrollViewer>
         <StackPanel Style="{StaticResource PageStack}">
 
+            <InfoBar x:Name="UpdateBar" IsOpen="False" Severity="Informational" IsClosable="True" Margin="0,0,0,12"
+                     Title="Update available">
+                <InfoBar.ActionButton>
+                    <Button x:Name="UpdateBarButton" Content="Update now" Click="UpdateBarButton_Click"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!-- Hero -->
             <Grid ColumnSpacing="16" Margin="0,10,0,18">
                 <Grid.ColumnDefinitions>

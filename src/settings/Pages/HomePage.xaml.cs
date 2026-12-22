@@ -23,7 +23,7 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
-        Loaded += (_, _) => { Load(); _timer.Start(); LoadWallpaper(); };
+        Loaded += (_, _) => { Load(); _timer.Start(); LoadWallpaper(); ShowUpdate(); };
         Unloaded += (_, _) => _timer.Stop();
         _timer.Tick += (_, _) => RefreshStatus();
         ActualThemeChanged += (_, _) => RefreshStatus();
@@ -261,5 +261,34 @@ public sealed partial class HomePage : Page
     private void Tile_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string tag }) App.Window?.NavigateTo(tag);
+    }
+
+    private Services.Updater.Release? _release;
+
+    private async void ShowUpdate()
+    {
+        _release = await Services.Updater.Latest;
+        if (_release is null) return;
+        UpdateBar.Message = $"Vanta {_release.Version} is ready to install. It takes a few seconds and keeps your settings.";
+        UpdateBar.IsOpen = true;
+    }
+
+    private async void UpdateBarButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_release is null) return;
+        UpdateBarButton.IsEnabled = false;
+        var dq = DispatcherQueue;
+        try
+        {
+            await Services.Updater.InstallAsync(_release, new Progress<double>(p =>
+                dq.TryEnqueue(() => UpdateBar.Message = $"Downloading... {p:P0}")));
+            UpdateBar.Message = "Installing. Vanta will open again in a moment.";
+        }
+        catch (Exception ex)
+        {
+            UpdateBar.Severity = InfoBarSeverity.Warning;
+            UpdateBar.Message = $"Couldn't update: {ex.Message}";
+            UpdateBarButton.IsEnabled = true;
+        }
     }
 }

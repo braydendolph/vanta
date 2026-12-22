@@ -16,6 +16,12 @@
                 </StackPanel>
             </StackPanel>
 
+            <c:SettingCard Header="Updates" Glyph="&#xE895;" x:Name="UpdateCard" Description="Checking for updates...">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <ProgressRing x:Name="UpdateRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed"/>
+                    <Button x:Name="UpdateButton" Content="Check for updates" Click="UpdateButton_Click"/>
+                </StackPanel>
+            </c:SettingCard>
             <c:SettingCard Header="Windows" Glyph="&#xE770;">
                 <TextBlock x:Name="WindowsText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </c:SettingCard>

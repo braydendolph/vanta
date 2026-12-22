@@ -52,6 +52,8 @@ Name: "{userdesktop}\Vanta"; Filename: "{app}\Vanta.exe"; WorkingDir: "{app}"; T
 [Run]
 Filename: "{app}\VantaEngine.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\Vanta.exe"; Description: "Open Vanta"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; In-app updates run setup silently with /UPDATE=1: open Vanta again afterwards.
+Filename: "{app}\Vanta.exe"; Flags: nowait runasoriginaluser; Check: IsAppUpdate
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c taskkill /f /im Vanta.exe & taskkill /f /im VantaEngine.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopVanta"
@@ -63,6 +65,11 @@ Type: files; Name: "{userprograms}\Vanta Apps.lnk"
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+function IsAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 procedure StopVanta();
 var
   Code: Integer;
