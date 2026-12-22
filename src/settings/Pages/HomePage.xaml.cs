@@ -141,6 +141,39 @@ public sealed partial class HomePage : Page
         MiniBorder.Visibility = look is null || _cfg.Border ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDesktopWallpaper
+    {
+        void SetWallpaper([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string? monitorId,
+                          [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string wallpaper);
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)]
+        string GetWallpaper([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string? monitorId);
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)]
+        string GetMonitorDevicePathAt(uint monitorIndex);
+        uint GetMonitorDevicePathCount();
+    }
+
+    private static string? CurrentWallpaperPath()
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD"));
+            if (type is not null && Activator.CreateInstance(type) is IDesktopWallpaper dw)
+            {
+                for (uint i = 0; i < dw.GetMonitorDevicePathCount(); i++)
+                {
+                    var w = dw.GetWallpaper(dw.GetMonitorDevicePathAt(i));
+                    if (!string.IsNullOrEmpty(w) && File.Exists(w)) return w;
+                }
+            }
+        }
+        catch { }
+        var t = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                             "Microsoft", "Windows", "Themes", "TranscodedWallpaper");
+        return File.Exists(t) ? t : null;
+    }
+
     /// <summary>Shows the current wallpaper behind the preview; decoded small, once, off the UI thread.</summary>
     private async void LoadWallpaper()
     {
@@ -148,9 +181,10 @@ public sealed partial class HomePage : Page
         {
             if (_wallpaper is null)
             {
-                var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                                        "Microsoft", "Windows", "Themes", "TranscodedWallpaper");
-                if (!File.Exists(path)) return;
+                // The wallpaper actually on the first monitor (per-monitor wallpapers and apps like
+                // Wallpaper Engine's static image set it there); Windows' transcoded copy otherwise.
+                var path = await Task.Run(CurrentWallpaperPath);
+                if (path is null) return;
                 var bytes = await Task.Run(() => File.ReadAllBytes(path));
                 using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
                 await stream.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(bytes));
